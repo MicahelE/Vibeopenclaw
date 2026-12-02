@@ -3,6 +3,7 @@ name: Deploy to Production
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   deploy:
@@ -15,11 +16,13 @@ jobs:
           username: ${{ secrets.SSH_USERNAME }}
           key: ${{ secrets.SSH_KEY }}
           script: |
-            cd /opt/vibeopenclaw
+            set -e
+            cd /opt/vibeopenclaw-apex
+            git checkout -- next-env.d.ts
             git pull origin main
-            export DATABASE_DIR=/opt/vibeopenclaw/data
+            export DATABASE_DIR=/opt/vibeopenclaw-apex/data
             npx tsx src/db/seed.ts
             npm run build
             cp -r .next/static .next/standalone/.next/static
             cp -r content .next/standalone/content
-            sudo systemctl restart vibeopenclaw
+            sudo systemctl restart vibeopenclaw-apex
