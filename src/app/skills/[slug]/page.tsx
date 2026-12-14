@@ -29,6 +29,8 @@ export async function generateMetadata({
     alternates: {
       canonical: `https://vibeopenclaw.com/skills/${slug}`,
     },
+    // ponytail: ~40-word pages flagged as thin content by AdSense; drop this once each skill page has real write-up
+    robots: { index: false, follow: true },
     openGraph: {
       title: `${skill.name} — OpenClaw Skill`,
       description: skill.shortDescription || skill.description.slice(0, 160),

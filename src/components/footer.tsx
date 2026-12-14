@@ -24,6 +24,7 @@ const footerLinks = [
       { href: "/setup-service", label: "Setup Service" },
       { href: "/contact", label: "Contact Us" },
       { href: "/about", label: "About" },
+      { href: "/privacy", label: "Privacy Policy" },
     ],
   },
   {

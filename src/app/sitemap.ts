@@ -1,5 +1,4 @@
 import type { MetadataRoute } from "next";
-import { getAllSkills } from "@/lib/skills";
 import { getAllContent } from "@/lib/content";
 
 const TIER1_TUTORIAL_SLUGS = new Set([
@@ -28,19 +27,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${baseUrl}/about`, lastModified: now, changeFrequency: "monthly" as const, priority: 0.5 },
     { url: `${baseUrl}/contact`, lastModified: now, changeFrequency: "monthly" as const, priority: 0.5 },
     { url: `${baseUrl}/agent-skills`, lastModified: now, changeFrequency: "weekly" as const, priority: 0.7 },
+    { url: `${baseUrl}/privacy`, lastModified: new Date("2026-12-14"), changeFrequency: "yearly" as const, priority: 0.3 },
   ];
-
-  let skills: MetadataRoute.Sitemap = [];
-  try {
-    skills = getAllSkills().map((skill) => ({
-      url: `${baseUrl}/skills/${skill.slug}`,
-      lastModified: new Date(skill.updatedAt),
-      changeFrequency: "weekly" as const,
-      priority: 0.6,
-    }));
-  } catch {
-    // DB not available at build time — skills will appear at runtime
-  }
 
   const tutorials = allTutorials.map((tutorial) => ({
     url: `${baseUrl}/tutorials/${tutorial.slug}`,
@@ -56,5 +44,5 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.7,
   }));
 
-  return [...staticPages, ...skills, ...tutorials, ...blogPosts];
+  return [...staticPages, ...tutorials, ...blogPosts];
 }
