@@ -1,0 +1,103 @@
+---
+title: "OpenClaw Since 2.0: What Actually Changed From August to December 2026"
+description: "A release-by-release guide to what changed in OpenClaw between 2.0 (v2026.8.1) and the December 2026 releases, covering Skill Workshop, Deep Research, Knowledge, browser handoff and the settings worth checking after you update."
+date: "2026-12-14"
+author: "Vibe OpenClaw Team"
+tags: ["releases", "updates", "openclaw-2", "2026"]
+category: "ecosystem"
+faqs:
+  - question: "What version is OpenClaw 2.0?"
+    answer: "OpenClaw 2.0 is v2026.8.1, announced by the OpenClaw Foundation on August 30, 2026. There was no v2026.7.2 release; its betas shipped as v2026.8.1."
+  - question: "How often does OpenClaw release?"
+    answer: "Very often. The official release notes list nine or more releases in each month from September to December 2026, most of them patch releases with fixes for updates, chats and model connections."
+  - question: "Is Deep Research on by default?"
+    answer: "Yes, as of v2026.11.10 Deep Research is on by default and uses your existing model and web tools. Google's managed research engine is opt-in."
+  - question: "How do I turn on the Knowledge memory plugin?"
+    answer: "Knowledge is opt-in. Choose Knowledge as the memory provider in Settings, or set plugins.slots.memory to \"knowledge\" in your config."
+---
+
+OpenClaw ships fast. The [official release notes](https://docs.openclaw.ai/releases) list more than 40 releases between the 2.0 launch at the end of August and mid-December, and most of them are short patch notes. If you updated in August and haven't kept up, this is the summary we wish existed: what's new, what changed default behavior, and what's worth trying.
+
+Everything below comes from the official release notes. Where the notes only give a month, so do we.
+
+## August: OpenClaw 2.0 (v2026.8.1)
+
+The OpenClaw Foundation announced OpenClaw 2.0 on August 30, 2026 ([Wikipedia](https://en.wikipedia.org/wiki/OpenClaw)). Officially it's v2026.8.1. There's no v2026.7.2; those betas became 2.0.
+
+The [2.0 release notes](https://docs.openclaw.ai/releases/2026.8.1) describe a rebuilt web experience, simpler onboarding, and stronger memory and session continuity. They count 16,977 pull requests from 987 contributors. The changes you'll notice day to day:
+
+- **Messages survive restarts.** Accepted messages are no longer lost across managed restarts.
+- **Sessions moved to SQLite.** Sessions and transcripts are now stored in SQLite.
+- **Shared memory across your own chats.** An eligible personal Claw can recall context from that agent's other private conversations.
+- **Plugins from the Control UI.** Admins can browse, search, install, enable, disable and remove plugins without the command line.
+- **Tighter approvals.** Approvals stay tied to the exact request, command, session and person that received them, so an approval can't be reused for something else.
+
+Not everyone was impressed on security. Coverage cited on Wikipedia pointed out that 2.0 lacked network and file-system security boundaries, that Secret Store values weren't encrypted at rest, and that the sandbox wasn't on by default. If you run OpenClaw on a machine with anything sensitive on it, turn the sandbox on yourself.
+
+**v2026.8.2**, the next release, added a Linux desktop companion, background sessions, and browser control that works without a running Gateway.
+
+## September: recovery tools and Mermaid
+
+**v2026.9.1** made Mermaid diagrams render in conversations on every client: Control UI, Android, iPhone, iPad and Mac. The more useful additions were for maintenance:
+
+- `openclaw doctor --fix` gained repairs for older state left over from previous versions.
+- New guidance for investigating a failed update, and `openclaw memory reset` for rebuilding memory indexes.
+- A new opt-in setting, `cron.skipMissedJobs: true`, lets you skip recurring jobs that were missed while the machine was off, instead of running them all at once.
+- `openclaw backup disable` turns off managed scheduled backups.
+
+It also changed a few defaults, which the release notes flag as migration notes:
+
+- **Browser:** unpinned standalone runs now use your local browser.
+- **Uninstall:** interactive uninstall now keeps local state, configuration and workspaces by default.
+- **Managed llama.cpp** is supported on Linux x64 only.
+
+The rest of September ran from **v2026.9.2** to **v2026.9.9**. Headlines included plugin and skill discovery, installing supported plugins without a restart, teams of specialist agents, revocable chat links, meeting transcript search, and Sign in with ChatGPT (beta). Almost every one of these releases also carried "update recovery" fixes, which tells you where users were getting stuck.
+
+## October: Skill Workshop 2.0 and public links
+
+**v2026.10.1** added installed-skill discovery, MCP Apps and full backups.
+
+**v2026.10.5** was the big one for anyone who uses learned skills:
+
+- **Skill Workshop 2.0** lets you see how a learned skill changed and undo it. The library keeps up to ten saved versions. Skills you don't use are archived after 30 days (this cleanup is disabled for Codex). The notes also mention the `/learn` chat command.
+- **Public conversation links** let people read a published conversation at its normal chat link. Read the warning in the notes before you use this. The link exposes the conversation's existing *and future* messages and replies to anyone who has it.
+
+Three of the October releases (**v2026.10.6**, **v2026.10.8** and **v2026.10.9**) are described as security remediations. If you're still on an early-October build, update.
+
+## November: Deep Research, Knowledge and browser handoff
+
+November was mostly fixes, apart from one large feature release.
+
+**v2026.11.10** brought three things worth knowing about ([release notes](https://docs.openclaw.ai/releases/2026.11.10)):
+
+- **Deep Research** is on by default and uses the model and web tools you already have. It returns a cited report, shows quotes side by side when sources disagree, and says where evidence is missing. Saved reports stay available for seven days. Google's managed research engine is an opt-in alternative.
+- **Knowledge** is a bundled memory plugin that builds a linked local Markdown vault of the people, projects and decisions your agent learns about. It's opt-in: pick **Knowledge** as the memory provider in Settings, or set `plugins.slots.memory` to `"knowledge"`.
+- **Browser handoff** lets you take over the agent's browser tab. Click **Take control** to step in, for example to sign in somewhere, and **Release control** when you're done. Control also returns to the agent after five minutes without input.
+
+The same release added `/fork [title]` to branch a conversation, an option in Quick Start to keep the Gateway running as a background service, and Agent Templates behind *Settings → Labs → Templates* (off by default).
+
+Separately, **v2026.11.5** added support for routing chats through Requesty.
+
+## December so far
+
+- **v2026.12.1** speeds up multi-step tasks, keeps chats lighter when you connect many apps and plugins, and makes ready-made agents available through Templates.
+- **v2026.12.9** adds local app pages with permanent portals, lets you steer the agent during eligible command waits, and asks worker questions in the chat that requested the work.
+- **v2026.12.10** is a small patch. It adds `/think persistent` for GPT-6.3 Astra. For that model, Auto context is 272K, and you can choose 1M for longer conversations. Two cautions from the notes: persistent reasoning can cost more, and recordings with Astra need an OpenAI Platform API key, not just a ChatGPT subscription.
+
+## What to check after updating from 2.0
+
+If you're jumping several months at once, these are the things we'd look at first:
+
+1. **Run `openclaw doctor --fix`** after the update. Most of the recovery work since September went into Doctor.
+2. **Check that the sandbox is on.** It wasn't on by default in 2.0.
+3. **Review any public conversation links** you've shared. They keep exposing new messages.
+4. **Decide on missed jobs.** If your machine sleeps, set `cron.skipMissedJobs` so it doesn't fire a backlog of reminders when it wakes.
+5. **Check your browser setting** if you rely on a pinned or remote browser, since unpinned runs now use the local one.
+6. **Look at Skill Workshop's archive** after 30 days, in case a skill you use occasionally was archived.
+
+Before installing new skills on an updated setup, read our guide to [vetting ClawHub skills](/blog/clawhub-malicious-skills-2026-how-to-vet).
+
+## Sources
+
+- OpenClaw, [Release notes index](https://docs.openclaw.ai/releases), plus the individual pages for [v2026.8.1](https://docs.openclaw.ai/releases/2026.8.1), [v2026.9.1](https://docs.openclaw.ai/releases/2026.9.1), [v2026.10.5](https://docs.openclaw.ai/releases/2026.10.5), [v2026.11.10](https://docs.openclaw.ai/releases/2026.11.10) and [v2026.12.10](https://docs.openclaw.ai/releases/2026.12.10)
+- Wikipedia, [OpenClaw](https://en.wikipedia.org/wiki/OpenClaw)

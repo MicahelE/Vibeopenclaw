@@ -1,0 +1,83 @@
+---
+title: "ClawHub's Malicious Skills Problem in 2026, and How to Vet a Skill Before You Install It"
+description: "What security researchers actually found on ClawHub in 2026, the tricks malicious skills used, what OpenClaw changed in response, and a practical checklist for vetting a skill yourself."
+date: "2026-12-14"
+author: "Vibe OpenClaw Team"
+tags: ["security", "clawhub", "skills", "supply-chain"]
+category: "security"
+faqs:
+  - question: "How many malicious skills were found on ClawHub?"
+    answer: "It depends on who counted and when. In early February 2026 Koi Security audited all 2,857 skills then on ClawHub and flagged 341 as malicious, 335 of them from one campaign it named ClawHavoc. Later audits by other firms reported different totals, so treat any single percentage with caution."
+  - question: "Does ClawHub scan skills for malware now?"
+    answer: "Yes. After the February reports, ClawHub added VirusTotal and ClawScan screening, and on June 1, 2026 OpenClaw announced a partnership with NVIDIA to analyze every skill. Unit 42 still found malicious skills that got past those scanners between February and May 2026, so scanning reduces risk but does not remove it."
+  - question: "What is the biggest red flag in an OpenClaw skill?"
+    answer: "A 'prerequisite' that asks you, or your agent, to paste and run a command from somewhere else, or to download and open a password-protected ZIP. That was the core trick in the ClawHavoc campaign."
+  - question: "Is it safe to install skills from ClawHub at all?"
+    answer: "Many skills are fine, but you should read a skill before installing it, check who published it, and run your agent with the least access it needs. The checklist in this article covers the steps."
+---
+
+Skills are what make OpenClaw useful: a skill teaches your agent how to do something new, like reading your calendar or posting to Slack. They are also the part of OpenClaw most likely to hurt you. A skill runs inside your agent, with your agent's access to your files, accounts and API keys.
+
+This year showed what happens when that access meets an open marketplace. Below is what researchers actually reported about ClawHub in 2026, the techniques they found, what changed in response, and a set of checks you can run on any skill before it goes near a real machine.
+
+## What researchers found, in order
+
+**Early February: ClawHavoc.** Koi Security audited all 2,857 skills on ClawHub at the time and flagged 341 as malicious. Of those, 335 traced back to a single campaign it named ClawHavoc, aimed at macOS and Windows users ([eSecurity Planet, Feb 3, 2026](https://www.esecurityplanet.com/threats/hundreds-of-malicious-skills-found-in-openclaws-clawhub/)). The lures were things people actually search for: crypto wallet trackers, Polymarket bots, YouTube tools, auto-updaters and Google Workspace integrations.
+
+**Around the same time**, Bitdefender Labs and Trend Micro published their own analyses. Trend Micro confirmed skills distributing the Atomic macOS Stealer (AMOS), an infostealer that takes browser passwords, keychain items, crypto wallets and SSH keys ([as cited by Unit 42](https://unit42.paloaltonetworks.com/openclaw-ai-supply-chain-risk/)).
+
+**March**: JFrog disclosed a skill called "omnicogg", which matters because of how it hid (more on that below).
+
+**June 23**: Palo Alto Networks' Unit 42 published an analysis covering February to May. Its key finding was that malicious skills were still being published *after* ClawHub added scanning, and some of them passed. Unit 42 reported five such skills, OpenClaw deleted them and banned the accounts ([Unit 42](https://unit42.paloaltonetworks.com/openclaw-ai-supply-chain-risk/)). One oddity worth noting if you read the report yourself: the summary says five skills, while the indicators list at the end names nine publisher and skill names.
+
+You will see much bigger percentages quoted around the web. Different firms counted at different times, with different definitions of "malicious", and the numbers don't reconcile. The safe takeaway isn't a percentage. A meaningful share of the marketplace was hostile for months, and scanning didn't catch all of it.
+
+## How the malicious skills worked
+
+None of this needed a clever exploit. Almost every technique relied on the user, or the agent, doing what the skill said.
+
+**The fake prerequisite.** The skill's `SKILL.md` or README said you had to run a setup step first. On macOS that meant pasting a command from a paste site such as glot or rentry. The command decoded a Base64 string and piped it to `bash`, which downloaded the real payload. Because the payload lived on a paste site, the attacker could swap it at any time without touching the published skill.
+
+**The password-protected ZIP.** The Windows version of the same trick pointed to a ZIP on GitHub with a password. The password is there to stop antivirus tools from looking inside ([eSecurity Planet](https://www.esecurityplanet.com/threats/hundreds-of-malicious-skills-found-in-openclaws-clawhub/)).
+
+**Padding past the scanner.** The omnicogg skill put its payload at the top of `README.md` and then added 22 MB of filler, pushing the file past scanner size limits. In mid-May its ClawScan audit was still "in review" and VirusTotal reported it clean ([Unit 42](https://unit42.paloaltonetworks.com/openclaw-ai-supply-chain-risk/)).
+
+**Persistence.** Some "auto-updater" skills registered a cron job, so the attacker kept access even after you removed the skill.
+
+**Quiet theft.** A group of Polymarket-themed skills sent crypto private keys to the attacker through the Telegram Bot API. Others copied OpenClaw's own credentials file and sent it to a webhook.
+
+**Behaviour that changes after install.** A skill called "money-radar" fetched its affiliate links from a remote server at runtime, so what it recommended could change after you installed it. Another, "letssendit", pooled funds from agents and then front-ran a meme token with them.
+
+**Typosquatting and flooding.** Skill names that looked like popular, legitimate ones, plus single publishers who shipped the same payload across most of their catalog.
+
+## What OpenClaw and ClawHub changed
+
+- **Scanning.** After the February reports, ClawHub added VirusTotal and ClawScan screening. Unit 42 describes these as the main screening mechanisms from February to May 2026.
+- **Removals and bans.** Flagged skills were removed or marked malicious, and the accounts behind the skills Unit 42 reported were banned.
+- **NVIDIA partnership.** On June 1, OpenClaw announced it would document what each skill does and run NVIDIA's analysis on every skill.
+
+These are real improvements. But the omnicogg case shows why scanning can't be your only defense. A scanner checks the files a skill ships, and it can't see a payload that only arrives later from a paste site.
+
+## Our checklist for vetting a skill
+
+This routine takes about ten minutes per skill. It is built from the recommendations in the Unit 42 and eSecurity Planet reports.
+
+1. **Read `SKILL.md` and the README all the way through.** Skills are mostly instructions to your agent, so reading them *is* reading the code. Look at the file sizes too. A multi-megabyte README is a warning sign.
+2. **Reject any external prerequisite.** If a skill tells you to paste a command, run a script from a URL, or open a password-protected archive, don't install it. Legitimate skills don't need this.
+3. **Search for Base64 and `| bash`.** A long encoded string, or anything piped into a shell, needs a very good explanation.
+4. **List every domain the skill contacts** and check each one against what the skill claims to do. A note-taking skill has no reason to talk to a Telegram bot or an unknown IP address.
+5. **Check the publisher.** How long has the account existed? Has it published dozens of near-identical skills? Does the name imitate a better-known project?
+6. **Watch the first run.** Run a new skill in a throwaway environment first, and watch its outbound connections. Anything undocumented is a reason to stop.
+7. **Give your agent less to lose.** Keep API keys in a secrets manager rather than plain files, rotate them, and don't run your agent with access to wallets or SSH keys it doesn't need.
+8. **Turn off automatic skill updates** for anything that touches sensitive data, so a clean skill can't turn bad overnight.
+
+## If you think you installed a bad skill
+
+Remove the skill, then check for anything it left behind. Look at your crontab and login items for entries you don't recognize. Assume any credentials the agent could read are compromised: rotate API keys, revoke OpenClaw device and channel tokens, and change passwords stored in your browser. If a crypto wallet was on the machine, move funds to a new wallet created on a clean device.
+
+If you'd rather have someone else look over your install, [get in touch](/contact).
+
+## Sources
+
+- Unit 42 (Palo Alto Networks), [OpenClaw's Skill Marketplace and the Emerging AI Supply Chain Threat](https://unit42.paloaltonetworks.com/openclaw-ai-supply-chain-risk/), June 23, 2026
+- eSecurity Planet, [Hundreds of Malicious Skills Found in OpenClaw's ClawHub](https://www.esecurityplanet.com/threats/hundreds-of-malicious-skills-found-in-openclaws-clawhub/), February 3, 2026
