@@ -1,408 +1,189 @@
 ---
-title: "OpenClaw API Tutorial: Build Custom Integrations Step-by-Step"
-description: "Learn to use the OpenClaw API for custom integrations. Covers REST endpoints, authentication, webhooks, error handling, and building a real-world integration."
+title: "OpenClaw API Tutorial: Call Your Agent Over HTTP"
+description: "How to use OpenClaw's HTTP API: enable the OpenAI-compatible /v1/chat/completions and /v1/responses endpoints, authenticate with the gateway token, pick an agent, and trigger the agent from webhooks."
 date: "2026-03-02"
-lastModified: "2026-05-01"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["api", "development", "integrations", "advanced"]
 category: "development"
 howTo:
-  - name: "Enable the API server"
-    text: "OpenClaw exposes a REST API on port 3000 by default. Confirm it's reachable with `curl http://localhost:3000/api/v1/health`."
-  - name: "Generate an API token"
-    text: "Run `claw token create --name my-integration` to create a Bearer token. Copy the token — it's shown only once."
-  - name: "Make an authenticated request"
-    text: "Send a request with the token in the Authorization header: `curl -H 'Authorization: Bearer YOUR_TOKEN' http://localhost:3000/api/v1/skills`."
-  - name: "Trigger an agent task"
-    text: "POST to /api/v1/tasks with a JSON body containing your prompt. The response includes a task_id you can poll for status and results."
-  - name: "Wire up webhooks for events"
-    text: "Configure outgoing webhooks in Settings → Webhooks (or via /api/v1/webhooks) to receive real-time notifications when tasks complete or skills execute."
+  - name: "Set a gateway token"
+    text: "Set `gateway.auth.token` in your config (or the OPENCLAW_GATEWAY_TOKEN environment variable). The HTTP API uses it as a Bearer token."
+  - name: "Enable the endpoint"
+    text: "The HTTP API is off by default. Set `gateway.http.endpoints.chatCompletions.enabled` to true for /v1/chat/completions, or `gateway.http.endpoints.responses.enabled` to true for /v1/responses."
+  - name: "Send a request"
+    text: "POST to http://127.0.0.1:18789/v1/chat/completions with `Authorization: Bearer <token>` and a body like {\"model\": \"openclaw/default\", \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}]}."
+  - name: "Choose an agent"
+    text: "Set the model to `openclaw/<agentId>` to talk to a specific agent, or send the `x-openclaw-agent-id` header with /v1/responses."
+  - name: "Keep it private"
+    text: "The API gives full operator access to your agent. Only expose it on loopback, a tailnet or a private network."
 faqs:
-  - question: "How do I access the OpenClaw API?"
-    answer: "The OpenClaw API is available when you run OpenClaw with the web server enabled (the default). It listens on port 3000 and provides REST endpoints at /api/v1/. Authentication uses API tokens generated via `claw token create`."
-  - question: "Does the OpenClaw API require authentication?"
-    answer: "Yes. All API endpoints require a Bearer token. Generate one with `claw token create --name my-integration`. Tokens can be scoped to specific permissions (read-only, execute, admin) for security."
-  - question: "What are the OpenClaw API rate limits?"
-    answer: "The default rate limit is 60 requests per minute per token. Self-hosted instances can adjust this in config.yaml under api.rate_limit. Enterprise deployments typically increase this to 300-600 requests per minute."
-  - question: "Can I use webhooks with OpenClaw?"
-    answer: "Yes. OpenClaw supports outgoing webhooks that fire on events like task completion, skill execution, and errors. Configure them in the web UI under Settings → Webhooks, or via the API at /api/v1/webhooks."
+  - question: "Does OpenClaw have an API?"
+    answer: "Yes. The Gateway can serve an OpenAI-compatible HTTP API: POST /v1/chat/completions (plus GET /v1/models and POST /v1/embeddings) and POST /v1/responses. Both are disabled by default and run on the Gateway's port, 18789."
+  - question: "How do I authenticate to the OpenClaw API?"
+    answer: "With the gateway's own credentials, sent as `Authorization: Bearer <token>`. The token comes from `gateway.auth.token` or the OPENCLAW_GATEWAY_TOKEN environment variable. There are no separate per-integration API tokens."
+  - question: "What do I put in the model field?"
+    answer: "Not a provider model name. Use `openclaw` or `openclaw/default` for the default agent, or `openclaw/<agentId>` (or `agent:<agentId>`) for a specific agent. The agent's own model settings decide which LLM is used."
+  - question: "Can external services trigger OpenClaw?"
+    answer: "Yes, through hooks. With `hooks.enabled` and `hooks.token` set, services can POST to /hooks/agent, /hooks/wake or named hooks at /hooks/<name>, authenticated with a Bearer header or x-openclaw-token."
 ---
 
-## Overview
+## What the API is for
 
-The OpenClaw API lets you build custom integrations that interact with your OpenClaw instance programmatically. Whether you want to trigger tasks from a CI/CD pipeline, build a custom dashboard, or integrate with internal tools, the API gives you full control.
+OpenClaw's Gateway can expose an **OpenAI-compatible HTTP API**. Anything that can call OpenAI's chat API can call your OpenClaw agent instead: a script, an internal tool, a CI job. The difference is that you're not talking to a bare model. You're talking to your agent, with its memory, skills and tools.
 
-This tutorial walks you through authentication, the core endpoints, webhooks, and a complete integration example.
+There are three HTTP surfaces, all on the Gateway's port (18789 by default):
 
-## API Architecture
+| Endpoint | What it does | Enabled by |
+|---|---|---|
+| `POST /v1/chat/completions` | Chat Completions format (also serves `GET /v1/models` and `POST /v1/embeddings`) | `gateway.http.endpoints.chatCompletions.enabled` |
+| `POST /v1/responses` | Responses format | `gateway.http.endpoints.responses.enabled` |
+| `POST /hooks/...` | Inbound webhooks that wake or run the agent | `hooks.enabled` |
 
-OpenClaw exposes a RESTful API on the same port as the web UI (default: 3000). All API endpoints are versioned under `/api/v1/`.
+All of them are **off by default**.
 
-The API follows standard REST conventions:
-- JSON request and response bodies
-- HTTP status codes for success and error states
-- Bearer token authentication
-- Consistent pagination with `limit` and `offset` parameters
+This tutorial follows the official docs for the [OpenAI HTTP API](https://docs.openclaw.ai/gateway/openai-http-api) and [OpenResponses API](https://docs.openclaw.ai/gateway/openresponses-http-api).
 
-## Authentication
+## Before you enable anything: this is full access
 
-### Generating an API Token
+The docs put it bluntly: these endpoints give **full operator access** to your agent. Anyone with the token can make it do anything it's able to do: run commands, read files, send messages from your accounts.
 
-Create a token using the CLI:
+So:
+
+- Keep the Gateway on **loopback**, a **tailnet**, or a **private network**. Never publish it to the internet.
+- Treat the gateway token like a root password.
+- Call the API from the same machine, or through an SSH tunnel or Tailscale (see our [self-hosting guide](/tutorials/openclaw-self-hosting-guide)).
+
+## Step 1: Set a gateway token
+
+The API uses the Gateway's own authentication. Set a token if you haven't already:
 
 ```bash
-# Full access token
-claw token create --name "my-integration"
-
-# Read-only token
-claw token create --name "dashboard" --scope read
-
-# Execute-only token (can run tasks but not change config)
-claw token create --name "ci-pipeline" --scope execute
+openclaw config set gateway.auth.token "$(openssl rand -hex 32)"
+openclaw config get gateway.auth.token
 ```
 
-The token is displayed once — store it securely.
+You can also provide it through the `OPENCLAW_GATEWAY_TOKEN` environment variable. (Password mode exists too, using `gateway.auth.password`.)
 
-### Using the Token
+## Step 2: Enable the endpoint
 
-Include the token in the `Authorization` header:
+In `~/.openclaw/openclaw.json`:
 
-```bash
-curl -H "Authorization: Bearer ocl_your_token_here" \
-  http://localhost:3000/api/v1/status
-```
-
-### Token Management
-
-List and revoke tokens:
-
-```bash
-# List all tokens
-claw token list
-
-# Revoke a token
-claw token revoke --name "my-integration"
-```
-
-## Core REST Endpoints
-
-### System Status
-
-```bash
-GET /api/v1/status
-```
-
-Returns system health, version, uptime, and connected MCP servers:
-
-```bash
-curl -s -H "Authorization: Bearer $TOKEN" \
-  http://localhost:3000/api/v1/status | jq
-```
-
-### Running Tasks
-
-The primary endpoint for executing tasks:
-
-```bash
-POST /api/v1/tasks
-Content-Type: application/json
-
+```json5
 {
-  "prompt": "Summarize the latest git commits in my project",
-  "options": {
-    "model": "claude-sonnet-4-20250514",
-    "max_tokens": 4096,
-    "working_directory": "/home/user/projects/myapp"
-  }
+  gateway: {
+    http: {
+      endpoints: {
+        chatCompletions: { enabled: true },
+      },
+    },
+  },
 }
 ```
 
-This returns a task ID for tracking:
+The Gateway reloads its config automatically. Use `responses: { enabled: true }` instead (or as well) if you prefer the Responses format.
 
-```json
-{
-  "id": "task_abc123",
-  "status": "running",
-  "created_at": "2026-03-02T10:30:00Z"
-}
-```
-
-### Checking Task Status
+## Step 3: Make a request
 
 ```bash
-GET /api/v1/tasks/:id
-```
-
-Poll for completion or use webhooks for async notification:
-
-```bash
-curl -s -H "Authorization: Bearer $TOKEN" \
-  http://localhost:3000/api/v1/tasks/task_abc123 | jq '.status'
-```
-
-### Task Results
-
-Once a task completes:
-
-```bash
-GET /api/v1/tasks/:id/result
-```
-
-Returns the full output including any files created or modified.
-
-### Listing Tasks
-
-```bash
-GET /api/v1/tasks?limit=20&offset=0&status=completed
-```
-
-Supports filtering by status (`running`, `completed`, `failed`), date range, and search.
-
-### Skills Management
-
-```bash
-# List installed skills
-GET /api/v1/skills
-
-# Install a skill
-POST /api/v1/skills
-{
-  "name": "openclaw-skill-git-helper",
-  "version": "latest"
-}
-
-# Remove a skill
-DELETE /api/v1/skills/:name
-```
-
-### Configuration
-
-```bash
-# Get current config
-GET /api/v1/config
-
-# Update config
-PATCH /api/v1/config
-{
-  "model": {
-    "provider": "anthropic",
-    "max_context": 8192
-  }
-}
-```
-
-## Webhooks
-
-Webhooks let OpenClaw notify your services when events occur, eliminating the need for polling.
-
-### Setting Up Webhooks
-
-```bash
-POST /api/v1/webhooks
-Content-Type: application/json
-
-{
-  "url": "https://your-server.com/openclaw-webhook",
-  "events": ["task.completed", "task.failed", "skill.installed"],
-  "secret": "your-webhook-secret"
-}
-```
-
-### Webhook Events
-
-| Event | Description |
-|-------|-------------|
-| `task.completed` | A task finished successfully |
-| `task.failed` | A task encountered an error |
-| `task.started` | A new task began execution |
-| `skill.installed` | A skill was installed |
-| `skill.removed` | A skill was removed |
-| `system.error` | A system-level error occurred |
-
-### Webhook Payload
-
-Each webhook POST includes a JSON body and a signature header:
-
-```json
-{
-  "event": "task.completed",
-  "timestamp": "2026-03-02T10:35:00Z",
-  "data": {
-    "task_id": "task_abc123",
-    "prompt": "Summarize the latest git commits",
-    "status": "completed",
-    "duration_ms": 4523
-  }
-}
-```
-
-### Verifying Webhook Signatures
-
-The `X-OpenClaw-Signature` header contains an HMAC-SHA256 signature. Verify it server-side:
-
-```javascript
-import crypto from "crypto";
-
-function verifyWebhook(payload, signature, secret) {
-  const expected = crypto
-    .createHmac("sha256", secret)
-    .update(payload)
-    .digest("hex");
-  return crypto.timingSafeEqual(
-    Buffer.from(signature),
-    Buffer.from(expected)
-  );
-}
-```
-
-## Building a Custom Integration: Slack Notifications
-
-Here is a complete example that sends Slack notifications when OpenClaw tasks complete.
-
-### Step 1: Create the Webhook Receiver
-
-```javascript
-import express from "express";
-import crypto from "crypto";
-
-const app = express();
-app.use(express.json());
-
-const WEBHOOK_SECRET = process.env.OPENCLAW_WEBHOOK_SECRET;
-const SLACK_WEBHOOK_URL = process.env.SLACK_WEBHOOK_URL;
-
-app.post("/openclaw-webhook", async (req, res) => {
-  // Verify signature
-  const signature = req.headers["x-openclaw-signature"];
-  const expected = crypto
-    .createHmac("sha256", WEBHOOK_SECRET)
-    .update(JSON.stringify(req.body))
-    .digest("hex");
-
-  if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
-    return res.status(401).json({ error: "Invalid signature" });
-  }
-
-  const { event, data } = req.body;
-
-  if (event === "task.completed") {
-    await fetch(SLACK_WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        text: `OpenClaw task completed: "${data.prompt}" (${data.duration_ms}ms)`,
-      }),
-    });
-  }
-
-  res.json({ received: true });
-});
-
-app.listen(4000, () => console.log("Webhook receiver on port 4000"));
-```
-
-### Step 2: Register the Webhook
-
-```bash
-curl -X POST -H "Authorization: Bearer $TOKEN" \
+curl -sS http://127.0.0.1:18789/v1/chat/completions \
+  -H "Authorization: Bearer $OPENCLAW_GATEWAY_TOKEN" \
   -H "Content-Type: application/json" \
-  http://localhost:3000/api/v1/webhooks \
   -d '{
-    "url": "http://localhost:4000/openclaw-webhook",
-    "events": ["task.completed", "task.failed"],
-    "secret": "your-secret-here"
+    "model": "openclaw/default",
+    "messages": [{"role": "user", "content": "What is on my calendar tomorrow?"}]
   }'
 ```
 
-### Step 3: Test It
+The response comes back in the standard Chat Completions shape, so existing client code can read it.
+
+### The model field picks an agent, not an LLM
+
+Don't put `gpt-...` or `claude-...` here. The `model` field chooses **which OpenClaw agent** answers:
+
+- `openclaw` or `openclaw/default`: your default agent
+- `openclaw/<agentId>` or `agent:<agentId>`: a specific agent, such as one you created with `openclaw agents add work`
+
+Which LLM that agent uses is set in its own config (`agents.defaults.model.primary`, or per agent).
+
+## The Responses endpoint
+
+With `responses` enabled:
 
 ```bash
-curl -X POST -H "Authorization: Bearer $TOKEN" \
+curl -sS http://127.0.0.1:18789/v1/responses \
+  -H "Authorization: Bearer $OPENCLAW_GATEWAY_TOKEN" \
   -H "Content-Type: application/json" \
-  http://localhost:3000/api/v1/tasks \
-  -d '{"prompt": "List the files in the current directory"}'
+  -H "x-openclaw-agent-id: main" \
+  -d '{
+    "model": "openclaw",
+    "input": "Summarize the last three emails from my manager."
+  }'
 ```
 
-You should see a Slack notification when the task completes.
+Here the agent can also be chosen with the `x-openclaw-agent-id` header.
 
-## Error Handling
+## Calling it from code
 
-The API uses standard HTTP status codes:
+Because it's a plain HTTP API, you don't need an SDK. In Node 18 or newer:
 
-| Code | Meaning |
-|------|---------|
-| `200` | Success |
-| `201` | Created |
-| `400` | Bad request (invalid parameters) |
-| `401` | Unauthorized (invalid or missing token) |
-| `403` | Forbidden (token lacks required scope) |
-| `404` | Not found |
-| `429` | Rate limited |
-| `500` | Internal server error |
+```javascript
+const res = await fetch("http://127.0.0.1:18789/v1/chat/completions", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.OPENCLAW_GATEWAY_TOKEN}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "openclaw/default",
+    messages: [{ role: "user", content: "Draft a reply to the latest support ticket." }],
+  }),
+});
 
-Error responses include a JSON body:
+if (!res.ok) throw new Error(`OpenClaw returned ${res.status}`);
+const data = await res.json();
+console.log(data.choices[0].message.content);
+```
 
-```json
+Keep the token in an environment variable, never in source code.
+
+## Triggering the agent from other services: hooks
+
+The `/v1` endpoints are for request-and-response calls. If you want another service (GitHub, a form, a monitoring tool) to *kick off* work, use hooks:
+
+```json5
 {
-  "error": {
-    "code": "rate_limited",
-    "message": "Rate limit exceeded. Try again in 45 seconds.",
-    "retry_after": 45
-  }
+  hooks: {
+    enabled: true,
+    token: "${OPENCLAW_HOOKS_TOKEN}",
+  },
 }
 ```
 
-### Handling Rate Limits
+That enables:
 
-Implement exponential backoff:
+- `POST /hooks/agent`: run the agent
+- `POST /hooks/wake`: wake the agent
+- `POST /hooks/<name>`: named hooks you map in `hooks.mappings`
 
-```javascript
-async function apiCall(url, options, maxRetries = 3) {
-  for (let i = 0; i < maxRetries; i++) {
-    const response = await fetch(url, options);
-    if (response.status === 429) {
-      const retryAfter = response.headers.get("Retry-After") || 60;
-      await new Promise((r) => setTimeout(r, retryAfter * 1000));
-      continue;
-    }
-    return response;
-  }
-  throw new Error("Max retries exceeded");
-}
-```
+Authenticate with `Authorization: Bearer <token>` or `x-openclaw-token: <token>`. Tokens in the query string are rejected. The base path is `/hooks` by default (change it with `hooks.path`). See the [automation docs](https://docs.openclaw.ai/automation) for the request bodies and mapping options.
 
-## SDKs and Client Libraries
+If you want the agent's *output* sent somewhere on a schedule, use an automation with `--webhook <url>`. Our [automation tutorial](/tutorials/openclaw-workflow-automation) covers it.
 
-While you can use the API directly with any HTTP client, community SDKs simplify integration:
+## Troubleshooting
 
-```bash
-# JavaScript/TypeScript
-npm install openclaw-sdk
+**404 on `/v1/chat/completions`.** The endpoint is disabled. Check `gateway.http.endpoints.chatCompletions.enabled` is `true`, and run `openclaw doctor` if the Gateway didn't pick up the change.
 
-# Python
-pip install openclaw-sdk
-```
+**401 Unauthorized.** The Bearer token doesn't match `gateway.auth.token`. Check for a stray newline if you copied it from a file.
 
-Example with the JavaScript SDK:
+**An error about the model.** You probably sent a provider model name. Use `openclaw/default` or `openclaw/<agentId>`. `GET /v1/models` lists what's available.
 
-```javascript
-import { OpenClaw } from "openclaw-sdk";
+**Connection refused from another machine.** That's the loopback binding doing its job. Use an SSH tunnel or Tailscale rather than changing the bind address.
 
-const client = new OpenClaw({
-  baseUrl: "http://localhost:3000",
-  token: process.env.OPENCLAW_TOKEN,
-});
+## Further reading
 
-const task = await client.tasks.create({
-  prompt: "Analyze the error logs from today",
-});
+- [Self-hosting OpenClaw securely](/tutorials/openclaw-self-hosting-guide)
+- [Connect MCP servers to OpenClaw](/tutorials/openclaw-mcp-server-guide)
+- [Automate tasks with OpenClaw](/tutorials/openclaw-workflow-automation)
 
-const result = await client.tasks.waitForCompletion(task.id);
-console.log(result.output);
-```
-
-## Further Reading
-
-- [OpenClaw MCP Server Guide](/tutorials/openclaw-mcp-server-guide) — Extend OpenClaw with external tools via MCP
-- [How to Build Custom OpenClaw Skills](/tutorials/build-custom-openclaw-skills) — Package your API integrations as reusable skills
-- [OpenClaw for Enterprise](/blog/openclaw-enterprise-guide) — Scaling the API for team and enterprise deployments
+Sources: OpenClaw docs on the [OpenAI HTTP API](https://docs.openclaw.ai/gateway/openai-http-api), the [OpenResponses API](https://docs.openclaw.ai/gateway/openresponses-http-api), [gateway configuration](https://docs.openclaw.ai/gateway/configuration/common-tasks) and [automation](https://docs.openclaw.ai/automation).

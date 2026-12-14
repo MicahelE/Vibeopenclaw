@@ -1,331 +1,224 @@
 ---
-title: "OpenClaw MCP Server Guide: Connect 1000+ Tools to Your AI Agent"
-description: "Learn how MCP servers work with OpenClaw. Set up, configure, and build custom MCP integrations to connect your AI agent to databases, APIs, and dev tools."
+title: "OpenClaw MCP Server Guide: Connect MCP Tools to Your AI Agent"
+description: "How OpenClaw works with the Model Context Protocol: add stdio and HTTP MCP servers with openclaw mcp, handle OAuth and secrets, check and debug servers, build your own, and expose OpenClaw itself with openclaw mcp serve."
 date: "2026-03-03"
-lastModified: "2026-05-01"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["mcp", "integrations", "tools", "advanced"]
 category: "integrations"
 howTo:
-  - name: "Install OpenClaw"
-    text: "Make sure OpenClaw is installed and running. MCP support is built in from the OpenClaw 1.x release."
-  - name: "Open the MCP servers settings"
-    text: "Edit ~/.openclaw/openclaw.json and locate the mcpServers object, or use the OpenClaw web UI under Settings → MCP Servers."
-  - name: "Add a server entry"
-    text: "Add a new entry under mcpServers with the server name, command, and args. Example: filesystem MCP server using `npx -y @modelcontextprotocol/server-filesystem /path/to/directory`."
-  - name: "Restart OpenClaw"
-    text: "Restart the gateway with `claw restart` so the new MCP server is loaded. The server's tools become available to your agent."
-  - name: "Verify and use the tools"
-    text: "Ask your agent to use a tool exposed by the new MCP server. The agent discovers new capabilities automatically and prompts for approval on first use."
+  - name: "Add an MCP server"
+    text: "Run `openclaw mcp add memory --command npx --arg -y --arg @modelcontextprotocol/server-memory`, or `openclaw mcp set <name> '<json>'` with a full definition."
+  - name: "Check it"
+    text: "Run `openclaw mcp list` and `openclaw mcp status --verbose`. Use `openclaw mcp doctor <name> --probe` to test a server end to end."
+  - name: "Sign in if it uses OAuth"
+    text: "For remote servers with `auth: \"oauth\"`, run `openclaw mcp login <name>`."
+  - name: "Use it"
+    text: "Ask your agent to do something the server's tools cover. Use `openclaw mcp tools <name> --include ...` to limit which tools it can see."
 faqs:
+  - question: "Does OpenClaw support MCP?"
+    answer: "Yes, in both directions. OpenClaw can use MCP servers (you register them in `mcp.servers` with the `openclaw mcp` commands), and `openclaw mcp serve` runs OpenClaw itself as an MCP server that exposes your Gateway's channel conversations over stdio."
   - question: "How do I add an MCP server to OpenClaw?"
-    answer: "Edit ~/.openclaw/openclaw.json, add a new entry under mcpServers with command and args, then restart OpenClaw with `claw restart`. The server's tools will be available immediately."
-  - question: "Are MCP servers actually servers?"
-    answer: "MCP servers are local processes that communicate via stdio or HTTP using the Model Context Protocol. They are 'servers' only in the protocol sense — most run locally on your machine and only respond to your agent, not to outside traffic."
-  - question: "What exactly is an MCP server?"
-    answer: "MCP (Model Context Protocol) is an open standard that lets AI agents communicate with external tools and data sources through a unified protocol. An MCP server exposes tools, resources, and prompts that any MCP-compatible agent — including OpenClaw — can use. Think of it as a universal adapter between your AI and external services."
-  - question: "Can I run a local MCP server?"
-    answer: "Yes. Most MCP servers run locally on your machine alongside OpenClaw. They communicate over stdio or HTTP. You can run multiple MCP servers simultaneously, each providing different capabilities like file access, database queries, or API integrations."
-  - question: "What MCP servers should I use with OpenClaw?"
-    answer: "Start with the filesystem MCP server for file operations and the fetch server for web requests. From there, add servers based on your workflow: GitHub for code repos, PostgreSQL for databases, Slack for messaging, or Puppeteer for browser automation. The MCP ecosystem has over 1,000 community servers available."
-  - question: "How many MCP servers can I run at once?"
-    answer: "There is no hard limit. OpenClaw can connect to dozens of MCP servers simultaneously. However, each server consumes some memory and adds to the tool list your agent sees, so aim for 5-10 active servers focused on your current workflow for best performance."
-  - question: "Is MCP the same as plugins or skills?"
-    answer: "No. OpenClaw skills are bundled packages that run inside OpenClaw. MCP servers are external processes that communicate with OpenClaw via a standardized protocol. Skills are simpler to install; MCP servers are more powerful and can connect to virtually any external system."
+    answer: "Use `openclaw mcp add <name> --command <cmd> --arg <arg>` for a local stdio server, or `openclaw mcp set <name> '{\"url\":\"https://...\",\"transport\":\"streamable-http\"}'` for a remote one. Then check it with `openclaw mcp status`."
+  - question: "Does OpenClaw read my mcporter or Claude Desktop MCP config?"
+    answer: "No. OpenClaw keeps its own registry under `mcp.servers`. Definitions in mcporter's config/mcporter.json are not read, so add servers through `openclaw mcp`."
+  - question: "What's the difference between an MCP server and an OpenClaw skill?"
+    answer: "A skill is Markdown instructions that teach the agent how to use tools it already has. An MCP server gives the agent new tools: functions it can call, implemented in code and running as a separate process or remote service."
 ---
 
-## What is MCP?
+## What MCP gives your agent
 
-Model Context Protocol (MCP) is an open standard created by Anthropic that defines how AI agents interact with external tools and data. Instead of building custom integrations for every service, MCP provides a single protocol that works everywhere.
+The **Model Context Protocol** (MCP) is an open standard for connecting AI agents to tools. An MCP server is a program, local or remote, that offers a set of tools (like "query this database" or "create a GitHub issue") in a format any MCP-aware agent can use.
 
-For OpenClaw users, MCP means you can connect your agent to databases, APIs, development tools, and cloud services — all through a consistent interface.
+OpenClaw supports MCP in **both directions**:
 
-## How MCP Works with OpenClaw
+- **As a client**, it connects to MCP servers you register, and your agent can call their tools.
+- **As a server**, `openclaw mcp serve` exposes your OpenClaw Gateway's conversations to other MCP clients.
 
-The architecture is straightforward:
+Most people want the first, so that's most of this guide. It follows the official [`openclaw mcp` docs](https://docs.openclaw.ai/cli/mcp).
 
-1. **OpenClaw** acts as an MCP client
-2. **MCP servers** run as separate processes (locally or remotely)
-3. Communication happens over **stdio** (local) or **HTTP/SSE** (remote)
-4. Each server exposes **tools**, **resources**, and **prompts**
+## Skills or MCP?
 
-When you ask OpenClaw to perform a task, it checks which MCP tools are available and uses them as needed. For example, if you have a GitHub MCP server running, OpenClaw can create issues, review PRs, and search repositories.
+Both extend your agent, in different ways:
 
-## Setting Up Your First MCP Server
+- A **skill** is instructions. It teaches the agent *how* to do something with tools it already has, such as running `curl` or using a CLI.
+- An **MCP server** is new tools: real functions, implemented in code, that the agent can call.
 
-### Step 1: Configure MCP in OpenClaw
+If a task needs a new capability (access to a database, an API with OAuth), reach for MCP. If it just needs the agent to follow a procedure, a [skill](/tutorials/build-custom-openclaw-skills) is lighter.
 
-OpenClaw stores MCP configuration in `~/.config/openclaw/mcp.json`. Create or edit this file:
+## Adding a local (stdio) server
+
+Local MCP servers run as a process on your machine and talk over stdin/stdout. Add one with `openclaw mcp add`:
 
 ```bash
-mkdir -p ~/.config/openclaw
-touch ~/.config/openclaw/mcp.json
+openclaw mcp add memory --command npx --arg -y --arg @modelcontextprotocol/server-memory
 ```
 
-### Step 2: Add a Filesystem Server
+Each `--arg` adds one argument. Or pass the whole definition as JSON with `openclaw mcp set`:
 
-The filesystem MCP server is the most common starting point. It gives OpenClaw controlled access to read and write files:
+```bash
+openclaw mcp set context7 '{"command":"uvx","args":["context7-mcp"]}'
+```
 
-```json
+A stdio definition supports:
+
+| Field | Purpose |
+|---|---|
+| `command` | The program to run (required) |
+| `args` | Its arguments |
+| `env` | Environment variables for that process |
+| `cwd` / `workingDirectory` | Where to run it |
+
+The definitions are stored under `mcp.servers` in your OpenClaw config. OpenClaw doesn't read other tools' MCP config files (such as mcporter's), so add servers here even if you've already set them up elsewhere.
+
+## Adding a remote (HTTP) server
+
+Remote servers are reached by URL:
+
+```bash
+openclaw mcp set docs '{"url":"https://mcp.example.com/mcp","transport":"streamable-http","auth":"oauth"}'
+```
+
+Or in the config file:
+
+```json5
 {
-  "mcpServers": {
-    "filesystem": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@modelcontextprotocol/server-filesystem",
-        "/home/user/projects",
-        "/home/user/documents"
-      ]
-    }
-  }
+  mcp: {
+    servers: {
+      "remote-tools": {
+        url: "https://mcp.example.com",
+        transport: "streamable-http",
+        requestTimeoutMs: 20000,
+        headers: { Authorization: "Bearer ${REMOTE_TOOLS_TOKEN}" },
+      },
+    },
+  },
 }
 ```
 
-This grants OpenClaw access to the specified directories only.
+**Set `transport` explicitly.** If you leave it out, OpenClaw assumes the older **SSE** transport. Most current remote servers use Streamable HTTP, so you'll usually want `"streamable-http"`.
 
-### Step 3: Restart OpenClaw
+Other HTTP options include `headers`, `connectionTimeoutMs`, `requestTimeoutMs`, `sslVerify`, client certificates (`clientCert`/`clientKey`) and `supportsParallelToolCalls`.
 
-After updating the config, restart OpenClaw to load the new MCP servers:
+### OAuth
 
-```bash
-claw restart
-```
-
-Verify the server is connected:
+For servers that use OAuth, set `"auth": "oauth"` and sign in:
 
 ```bash
-claw mcp list
+openclaw mcp login docs
+openclaw mcp status --verbose
 ```
 
-You should see the filesystem server listed with its available tools.
+`openclaw mcp logout docs` clears the stored credentials but keeps the server definition.
 
-## Configuring Multiple MCP Servers
-
-A typical development setup might include several servers:
-
-```json
-{
-  "mcpServers": {
-    "filesystem": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/user/projects"]
-    },
-    "github": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-github"],
-      "env": {
-        "GITHUB_TOKEN": "ghp_your_token_here"
-      }
-    },
-    "fetch": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-fetch"]
-    },
-    "postgres": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-postgres"],
-      "env": {
-        "DATABASE_URL": "postgresql://user:pass@localhost:5432/mydb"
-      }
-    }
-  }
-}
-```
-
-Each server runs as an independent process. OpenClaw manages their lifecycle — starting them when needed and stopping them on shutdown.
-
-## Popular MCP Servers
-
-Here are the most useful MCP servers for OpenClaw users:
-
-### Development Tools
-
-| Server | Package | What It Does |
-|--------|---------|-------------|
-| GitHub | `@modelcontextprotocol/server-github` | Issues, PRs, repo management |
-| GitLab | `@modelcontextprotocol/server-gitlab` | GitLab API access |
-| Filesystem | `@modelcontextprotocol/server-filesystem` | Controlled file read/write |
-| Puppeteer | `@modelcontextprotocol/server-puppeteer` | Browser automation |
-
-### Data & Databases
-
-| Server | Package | What It Does |
-|--------|---------|-------------|
-| PostgreSQL | `@modelcontextprotocol/server-postgres` | SQL queries and schema inspection |
-| SQLite | `@modelcontextprotocol/server-sqlite` | Local database access |
-| Memory | `@modelcontextprotocol/server-memory` | Persistent key-value storage |
-
-### Communication & Productivity
-
-| Server | Package | What It Does |
-|--------|---------|-------------|
-| Slack | `@modelcontextprotocol/server-slack` | Read/send Slack messages |
-| Google Drive | `@modelcontextprotocol/server-gdrive` | File access and search |
-| Fetch | `@modelcontextprotocol/server-fetch` | HTTP requests and web scraping |
-
-### Specialized
-
-| Server | Package | What It Does |
-|--------|---------|-------------|
-| Brave Search | `@modelcontextprotocol/server-brave-search` | Web search integration |
-| Sentry | `@modelcontextprotocol/server-sentry` | Error tracking and debugging |
-| Raygun | `community/server-raygun` | Crash reporting |
-
-## Environment Variables and Secrets
-
-Never hardcode secrets in your MCP config. Use environment variables:
-
-```json
-{
-  "mcpServers": {
-    "github": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-github"],
-      "env": {
-        "GITHUB_TOKEN": "${GITHUB_TOKEN}"
-      }
-    }
-  }
-}
-```
-
-Then set the variable in your shell profile:
+## Checking and debugging servers
 
 ```bash
-export GITHUB_TOKEN="ghp_your_token_here"
+openclaw mcp list
+openclaw mcp show docs
+openclaw mcp status --verbose
+openclaw mcp doctor docs --probe
+openclaw mcp probe docs
+openclaw mcp reload
 ```
 
-OpenClaw expands environment variable references at startup.
+`doctor --probe` is the one to reach for when a server isn't working. It actually connects and checks the server responds.
 
-## Building a Custom MCP Server
+## Limiting which tools the agent sees
 
-If the existing servers don't cover your needs, building a custom one is straightforward. Here's a minimal example in TypeScript:
+Many MCP servers expose far more tools than you need, and every extra tool is something the agent might call. Trim the list:
 
 ```bash
-mkdir my-mcp-server && cd my-mcp-server
+openclaw mcp tools github --include list_issues,create_issue
+openclaw mcp tools github --exclude delete_repository
+openclaw mcp tools github --clear   # back to all tools
+```
+
+Fewer tools also means less clutter in the agent's context, which tends to improve how well it picks the right one.
+
+## Secrets
+
+Don't paste tokens straight into the config. OpenClaw expands `${VAR_NAME}` references (uppercase names only) from its environment, which includes `~/.openclaw/.env`:
+
+```bash
+# ~/.openclaw/.env
+REMOTE_TOOLS_TOKEN=...
+```
+
+```json5
+headers: { Authorization: "Bearer ${REMOTE_TOOLS_TOKEN}" }
+```
+
+For local servers, pass secrets through the server's `env` field the same way.
+
+## Which servers to start with
+
+The MCP project maintains a small set of **reference servers**, good for learning and for simple tasks: `@modelcontextprotocol/server-filesystem` (scoped file access), `@modelcontextprotocol/server-memory` (a simple knowledge graph), and the Python `mcp-server-fetch` (fetch web pages, run with `uvx mcp-server-fetch`).
+
+For real services, prefer the **vendor's own MCP server** where one exists. GitHub, for example, maintains its own. Several of the original 2024 reference servers (GitHub, Slack, Postgres and others) were archived in 2025, so older tutorials that use them are out of date. The [official MCP registry](https://registry.modelcontextprotocol.io) is the place to look.
+
+Treat a new MCP server like any other software you install. It runs code on your machine, or receives your data, with whatever access you give it.
+
+## Building your own MCP server
+
+If nothing existing fits, a small server is not much code. With the official TypeScript SDK:
+
+```bash
+mkdir weather-mcp && cd weather-mcp
 npm init -y
-npm install @modelcontextprotocol/sdk
+npm install @modelcontextprotocol/sdk zod
 ```
 
-Create `index.ts`:
+`index.mjs`:
 
-```typescript
+```javascript
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
 
-const server = new McpServer({
-  name: "my-custom-server",
-  version: "1.0.0",
-});
+const server = new McpServer({ name: "weather", version: "1.0.0" });
 
 server.tool(
   "get_weather",
-  "Get current weather for a city",
-  { city: { type: "string", description: "City name" } },
+  "Get the current weather for a city",
+  { city: z.string().describe("City name") },
   async ({ city }) => {
-    const response = await fetch(
-      `https://api.weatherapi.com/v1/current.json?key=${process.env.WEATHER_API_KEY}&q=${city}`
-    );
-    const data = await response.json();
+    const url = `https://api.weatherapi.com/v1/current.json?key=${process.env.WEATHER_API_KEY}&q=${encodeURIComponent(city)}`;
+    const data = await (await fetch(url)).json();
     return {
-      content: [
-        {
-          type: "text",
-          text: `Weather in ${city}: ${data.current.condition.text}, ${data.current.temp_c}°C`,
-        },
-      ],
+      content: [{ type: "text", text: `${city}: ${data.current.condition.text}, ${data.current.temp_c}°C` }],
     };
   }
 );
 
-const transport = new StdioServerTransport();
-await server.connect(transport);
+await server.connect(new StdioServerTransport());
 ```
 
-Register it in your MCP config:
+Register it with OpenClaw:
 
-```json
-{
-  "mcpServers": {
-    "weather": {
-      "command": "npx",
-      "args": ["tsx", "/path/to/my-mcp-server/index.ts"],
-      "env": {
-        "WEATHER_API_KEY": "${WEATHER_API_KEY}"
-      }
-    }
-  }
-}
+```bash
+openclaw mcp set weather '{"command":"node","args":["/path/to/weather-mcp/index.mjs"],"env":{"WEATHER_API_KEY":"${WEATHER_API_KEY}"}}'
+openclaw mcp doctor weather --probe
 ```
 
-## Remote MCP Servers (HTTP/SSE)
+## OpenClaw as an MCP server
 
-For servers running on remote machines, use the HTTP transport:
-
-```json
-{
-  "mcpServers": {
-    "remote-db": {
-      "url": "https://mcp.example.com/db",
-      "headers": {
-        "Authorization": "Bearer ${MCP_REMOTE_TOKEN}"
-      }
-    }
-  }
-}
-```
-
-Remote servers use Server-Sent Events (SSE) for real-time communication. Make sure your network allows the connection and that you trust the remote server.
-
-## Security Best Practices
-
-MCP servers can have broad access to your system. Follow these guidelines:
-
-- **Limit filesystem paths** — only expose directories the agent actually needs
-- **Use read-only mode** when write access is not required
-- **Rotate tokens** regularly for servers that use API keys
-- **Audit server code** before running community servers — check the source on GitHub
-- **Run in Docker** for additional isolation (see our [Docker setup guide](/tutorials/openclaw-docker-setup))
-- **Monitor logs** — OpenClaw logs all MCP tool invocations at `debug` level
+`openclaw mcp serve` runs OpenClaw as an MCP server over stdio, exposing your Gateway's channel conversations to another MCP client. It connects to your Gateway, with flags for its URL and credentials (`--url`, `--token` or `--token-file`, `--password` or `--password-file`), and a `--claude-channel-mode` flag. See the [serve docs](https://docs.openclaw.ai/cli/mcp) for details. As with the HTTP API, whatever connects through it gets real access to your conversations, so only connect clients you trust.
 
 ## Troubleshooting
 
-### Server not showing in `claw mcp list`
+**The server isn't listed.** Run `openclaw mcp list`. If it's missing, the `add` or `set` didn't save. Check the JSON quoting in your shell.
 
-Check that the config file path is correct and the JSON is valid:
+**"Command not found" for `npx` or `uvx`.** The Gateway runs as a background service and may not have your shell's `PATH`. Use the full path to the command, or install it somewhere on the service's `PATH`.
 
-```bash
-cat ~/.config/openclaw/mcp.json | python3 -m json.tool
-```
+**A remote server connects but no tools appear.** Check `transport`. A Streamable HTTP server won't work over the default SSE transport.
 
-### "Command not found" errors
+**OAuth keeps failing.** `openclaw mcp login` needs the Gateway running (or uses a local loopback flow when it's stopped). Run `openclaw mcp doctor <name> --probe` to see where it fails.
 
-The server binary needs to be in your PATH, or use an absolute path in the config:
+## Further reading
 
-```json
-{
-  "command": "/usr/local/bin/npx",
-  "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/user"]
-}
-```
+- [Build your own OpenClaw skill](/tutorials/build-custom-openclaw-skills)
+- [Use the OpenClaw HTTP API](/tutorials/openclaw-api-tutorial)
+- [How to vet third-party skills and tools](/blog/clawhub-malicious-skills-2026-how-to-vet)
 
-### Server crashes on startup
-
-Check server logs:
-
-```bash
-claw mcp logs filesystem
-```
-
-Common causes: missing environment variables, incorrect arguments, or version mismatches.
-
-### Slow tool responses
-
-If an MCP server is slow, check whether the underlying service is responsive. For database servers, ensure your queries are efficient. For remote servers, check network latency.
-
-## Further Reading
-
-- [OpenClaw API Tutorial: Build Custom Integrations](/tutorials/openclaw-api-tutorial) — Use the OpenClaw API alongside MCP for advanced workflows
-- [How to Build Custom OpenClaw Skills](/tutorials/build-custom-openclaw-skills) — Package your MCP-powered integrations as reusable skills
-- [Getting Started with OpenClaw](/tutorials/getting-started-with-openclaw) — Initial setup and configuration basics
+Sources: OpenClaw docs on [`openclaw mcp`](https://docs.openclaw.ai/cli/mcp), [MCP transports](https://docs.openclaw.ai/cli/mcp/transports), [the MCP registry commands](https://docs.openclaw.ai/cli/mcp/registry) and [environment variables](https://docs.openclaw.ai/gateway/configuration/environment-variables).

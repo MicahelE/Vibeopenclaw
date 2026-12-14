@@ -1,181 +1,161 @@
 ---
 title: "How to Set Up an OpenClaw WhatsApp Bot: Complete Tutorial (2026)"
-description: "Step-by-step guide to connecting OpenClaw to WhatsApp. Build an AI-powered chatbot that responds to messages, handles groups, and automates workflows."
+description: "Connect OpenClaw to WhatsApp with the official WhatsApp channel: install the plugin, link with a QR code, approve who can message your agent, and set up groups safely."
 date: "2026-02-05"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["whatsapp", "bot", "communication", "advanced"]
 category: "integrations"
+faqs:
+  - question: "Does OpenClaw's WhatsApp integration use the WhatsApp Business API?"
+    answer: "No. OpenClaw connects as a linked WhatsApp Web device (using the Baileys library). You link it by scanning a QR code from the WhatsApp app on your phone. There's no Meta Business API or Twilio setup."
+  - question: "How do I stop strangers from using my OpenClaw WhatsApp bot?"
+    answer: "The default DM policy is pairing: a new contact gets a code, and nothing happens until you approve it with `openclaw pairing approve whatsapp <CODE>`. You can also switch to an allowlist of phone numbers with `channels.whatsapp.dmPolicy` set to allowlist and `allowFrom`."
+  - question: "Can OpenClaw reply in WhatsApp groups?"
+    answer: "Yes, but by default it only replies in groups when it's mentioned. Group access is controlled with `groupPolicy`, `groupAllowFrom` and `groups` under `channels.whatsapp`."
 ---
 
-## Overview
+## How it works
 
-One of the most popular OpenClaw use cases is running an AI-powered WhatsApp bot. The WhatsApp Bridge skill connects OpenClaw to WhatsApp, letting you automate responses, manage groups, and forward notifications.
+OpenClaw has a built-in WhatsApp **channel**. Once it's set up, you can message your agent on WhatsApp the same way you'd use the dashboard, and the agent can reply, use its tools and send you results.
 
-This tutorial covers the full setup process from start to finish.
+It connects the same way WhatsApp Web does. OpenClaw becomes a linked device on a WhatsApp account, and you link it by scanning a QR code. There's no Meta Business API account, no Twilio number and no webhook to host.
 
-## Prerequisites
+This tutorial follows the [official WhatsApp channel docs](https://docs.openclaw.ai/channels/whatsapp).
 
-- OpenClaw installed and configured ([see our setup guide](/tutorials/getting-started-with-openclaw))
-- A WhatsApp Business API account (or a spare phone number for testing)
-- Node.js 20+ installed
+## Before you start
 
-## Step 1: Install the WhatsApp Bridge Skill
+- OpenClaw installed and onboarded ([setup guide](/tutorials/getting-started-with-openclaw)).
+- A phone with WhatsApp on the account you want the agent to use.
+- **Ideally a separate number.** Your agent will read and send messages as that account. A spare SIM or a second WhatsApp account keeps it away from your personal chats.
 
-```bash
-claw install whatsapp-bridge
-```
-
-Verify it is installed:
+## Step 1: Install the WhatsApp plugin
 
 ```bash
-claw skills list | grep whatsapp
+openclaw plugins install @openclaw/whatsapp
 ```
 
-## Step 2: Configure WhatsApp Business API
-
-You need a WhatsApp Business API account. There are two approaches:
-
-**Option A: Official Meta Cloud API (Recommended)**
-
-1. Go to the Meta Developer Portal
-2. Create a new app with WhatsApp product
-3. Get your API token and phone number ID
-4. Add these to your OpenClaw config:
+## Step 2: Link your WhatsApp account
 
 ```bash
-claw skills config whatsapp-bridge --set api.provider=meta
-claw skills config whatsapp-bridge --set api.token=YOUR_TOKEN
-claw skills config whatsapp-bridge --set api.phone_id=YOUR_PHONE_ID
+openclaw channels login --channel whatsapp
 ```
 
-**Option B: Third-party library (for testing)**
+A QR code appears in the terminal. On your phone, open WhatsApp, go to **Settings → Linked devices → Link a device**, and scan it.
 
-For local testing, the WhatsApp Bridge can use a web-based connection:
+If you want more than one WhatsApp account, give each one a name:
 
 ```bash
-claw skills config whatsapp-bridge --set api.provider=web
-claw run whatsapp-bridge:connect
+openclaw channels login --channel whatsapp --account work
 ```
 
-This displays a QR code to scan with your WhatsApp mobile app.
+## Step 3: Start the Gateway
 
-## Step 3: Set Up Message Handling
-
-Create a message handler configuration file:
-
-```yaml
-# ~/.config/openclaw/skills/whatsapp-bridge/handlers.yaml
-handlers:
-  - trigger: "!help"
-    response: "Available commands: !help, !status, !ask <question>"
-
-  - trigger: "!status"
-    action: system_status
-
-  - trigger: "!ask"
-    action: ai_respond
-    model: default
-    max_tokens: 500
-
-  - trigger: default
-    action: ai_respond
-    model: default
-    max_tokens: 200
-    context: "You are a helpful assistant responding via WhatsApp. Keep responses brief."
-```
-
-## Step 4: Start the Bot
-
-Launch the WhatsApp bot:
+If the Gateway isn't already running as a service:
 
 ```bash
-claw run whatsapp-bridge:start
+openclaw gateway
 ```
 
-For production use, run it as a background service:
+Check the connection:
 
 ```bash
-claw run whatsapp-bridge:start --daemon
+openclaw channels status --probe
 ```
 
-## Step 5: Test Your Bot
+## Step 4: Approve your first contact
 
-Send a message to your WhatsApp number:
+Send a WhatsApp message to the linked number from your own phone. You won't get an answer yet. By default, WhatsApp uses the **pairing** policy, so a new contact gets a pairing code and nothing else happens until you approve it:
 
-- Send `!help` to see available commands
-- Send `!ask What is the weather today?` to test the AI response
-- Send any message to test the default handler
-
-## Configuring Group Behavior
-
-By default, the bot responds in private chats only. To enable group support:
-
-```yaml
-# In handlers.yaml
-settings:
-  groups:
-    enabled: true
-    require_mention: true  # Bot only responds when @mentioned
-    allowed_groups:
-      - "My Team Chat"
-      - "Project Updates"
+```bash
+openclaw pairing list whatsapp
+openclaw pairing approve whatsapp <CODE>
 ```
 
-## Setting Up Notification Forwarding
+Codes expire after an hour, and each account can have at most three pending at once. Once you've approved a contact, they can talk to the agent.
 
-Forward important notifications from other OpenClaw skills to WhatsApp:
+## Choosing who can message the agent
 
-```yaml
-# In handlers.yaml
-notifications:
-  forward_to: "+1234567890"  # Your WhatsApp number
-  sources:
-    - skill: deploy-agent
-      events: [failure, rollback]
-    - skill: browse
-      events: [error, timeout]
+The `dmPolicy` setting controls direct messages:
+
+| Policy | What happens |
+|---|---|
+| `pairing` (default) | New contacts get a code; you approve each one |
+| `allowlist` | Only numbers in `allowFrom` can talk to the agent |
+| `open` | Anyone can (requires `"*"` in `allowFrom`) |
+| `disabled` | Direct messages are ignored |
+
+For a personal assistant, an allowlist of your own numbers is the simplest safe setup:
+
+```json5
+// ~/.openclaw/openclaw.json
+{
+  channels: {
+    whatsapp: {
+      dmPolicy: "allowlist",
+      allowFrom: ["+15551234567"],
+    },
+  },
+}
 ```
 
-## Security Considerations
+Numbers go in international (E.164) format. We'd avoid `open` on any agent that has access to your files, email or accounts. Anyone who finds the number could ask it to do things.
 
-The WhatsApp Bridge skill has a **Caution** security rating because it requires:
+## Groups
 
-- Network access for the WhatsApp API
-- Access to your contact list (for group management)
-- Persistent background process
+By default, the agent only replies in a group when someone mentions it. Which groups it pays attention to, and who in them can trigger it, is set with `groupPolicy`, `groupAllowFrom` and `groups` under `channels.whatsapp`. `groupPolicy` takes `allowlist`, `open` or `disabled`.
 
-**Recommendations:**
+Be careful about adding the agent to groups with people you don't know well. Everyone in the group can mention it, and it acts with the agent's full access.
 
-- Use a dedicated phone number, not your personal one
-- Limit the AI model's response scope with clear system prompts
-- Monitor usage via `claw logs whatsapp-bridge`
-- Set rate limits to prevent abuse:
+## Keeping conversations separate
 
-```yaml
-settings:
-  rate_limit:
-    messages_per_minute: 10
-    messages_per_hour: 100
+If several people message the same agent, set `session.dmScope` so each person gets their own conversation history instead of sharing one:
+
+```json5
+{
+  session: { dmScope: "per-channel-peer" },
+}
 ```
+
+The default, `main`, puts all direct messages into a single session. That's fine when you're the only user, but it lets one person's context leak into another's replies.
+
+## Sending yourself scheduled messages
+
+Once WhatsApp is connected, automations can deliver to it. For example, to get a short briefing every weekday at 8am:
+
+```bash
+openclaw automations create "0 8 * * 1-5" "Give me a short briefing on today's calendar." \
+  --name "Weekday briefing" \
+  --tz "Europe/London" \
+  --session isolated \
+  --announce \
+  --channel whatsapp \
+  --to "+15551234567"
+```
+
+See our [automation tutorial](/tutorials/openclaw-workflow-automation) for more on schedules.
+
+## Security notes
+
+- **Use a dedicated account** where you can, and keep `dmPolicy` on `pairing` or `allowlist`.
+- **Protect the credentials.** The WhatsApp session is stored under `~/.openclaw/credentials/whatsapp/`. Anyone with that folder can use the account, so treat it like a password.
+- **Limit what the agent can do** for anything reachable from chat. See the sandbox and tool-deny settings in [Is OpenClaw safe?](/blog/is-openclaw-safe)
+- **Unlink it** when you're done. In WhatsApp, go to **Linked devices** and log the device out.
 
 ## Troubleshooting
 
-**Bot not responding to messages**
+**No reply to your first message.** That's expected under the pairing policy. Run `openclaw pairing list whatsapp` and approve the code.
 
-Check that the service is running: `claw status whatsapp-bridge`
+**The QR code expired before you scanned it.** Run `openclaw channels login --channel whatsapp` again.
 
-Review logs: `claw logs whatsapp-bridge --tail 50`
+**The agent ignores a group.** Check `groupPolicy` and the group allowlist, and make sure you mentioned the agent.
 
-**QR code expired (web provider)**
+**It was working and stopped.** Run `openclaw channels status --probe` and `openclaw logs --follow`. If WhatsApp logged the device out (for example, after a long time offline), link it again.
 
-Restart the connection: `claw run whatsapp-bridge:reconnect`
+## Further reading
 
-**Rate limit errors from Meta API**
+- [Getting started with OpenClaw](/tutorials/getting-started-with-openclaw)
+- [Automate tasks with OpenClaw automations](/tutorials/openclaw-workflow-automation)
+- [Set up OpenClaw in Slack](/tutorials/openclaw-slack-bot-setup)
 
-The Meta Cloud API has rate limits. Reduce your message frequency or upgrade your API tier.
-
-## Further Reading
-
-- [Getting Started with OpenClaw](/tutorials/getting-started-with-openclaw) — Make sure OpenClaw is installed and configured before setting up the bot
-- [How to Install and Manage OpenClaw Skills Safely](/tutorials/install-manage-openclaw-skills) — Learn to vet and manage skills like the WhatsApp Bridge
-- [Best OpenClaw Skills in 2026](/blog/best-openclaw-skills-2026) — Discover more useful skills to extend your setup
+Source: [OpenClaw WhatsApp channel docs](https://docs.openclaw.ai/channels/whatsapp) and [access control](https://docs.openclaw.ai/gateway/security/access-control).

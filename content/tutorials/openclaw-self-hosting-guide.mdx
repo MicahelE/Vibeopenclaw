@@ -1,387 +1,177 @@
 ---
-title: "Self-Hosting OpenClaw: Docker Compose + Security Hardening Guide"
-description: "Complete guide to self-hosting OpenClaw with Docker Compose. Covers reverse proxy setup, SSL/TLS, security hardening, Tailscale remote access, monitoring, and backups."
+title: "Self-Hosting OpenClaw on a VPS: Setup and Security Hardening Guide"
+description: "Run OpenClaw on your own server: install the Gateway as a service, keep it on loopback, reach it safely over an SSH tunnel or Tailscale, connect your laptop as a remote client, and harden the box."
 date: "2026-02-27"
-lastModified: "2026-05-01"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["self-hosting", "security", "docker", "deployment"]
 category: "deployment"
 faqs:
-  - question: "Can you self host OpenClaw?"
-    answer: "Yes. OpenClaw is open source and explicitly designed for self-hosting. You can run it on a VPS, home server, or any machine with Docker. Self-hosting gives you full control over your data, configuration, and which LLM providers your agent talks to."
-  - question: "What is the best way to host OpenClaw?"
-    answer: "For most users, Docker Compose on a small VPS (Hetzner, DigitalOcean, Linode — $5-20/month) with Caddy as a reverse proxy and Tailscale for private remote access is the most reliable setup. This guide walks through the full configuration including SSL, firewall rules, and automatic backups."
-  - question: "Is OpenClaw safe to install?"
-    answer: "OpenClaw itself is open source and audited by the community. The main risk is the skills you install — some unvetted skills request broad permissions. Stick to skills from the official directory or our security-vetted skills directory, run OpenClaw in Docker for filesystem isolation, and review permissions before installing any third-party skill."
-  - question: "How much does it cost to self-host OpenClaw?"
-    answer: "The software is free. Hosting costs depend on your provider: a basic VPS with 2 vCPUs and 4GB RAM runs $5-20/month (Hetzner, DigitalOcean, Linode). Add your LLM API costs ($10-30/month typical). Total self-hosting cost is usually $15-50/month."
-  - question: "What are the minimum VPS requirements for OpenClaw?"
-    answer: "Minimum: 2 vCPU, 4GB RAM, 20GB SSD. Recommended: 4 vCPU, 8GB RAM, 40GB SSD. If running local models via Ollama, you need significantly more RAM (16GB+) and ideally a GPU."
-  - question: "Is self-hosting OpenClaw secure?"
-    answer: "Self-hosting can be more secure than cloud alternatives since you control your data. However, security depends on your configuration. This guide covers the essential hardening steps: firewall rules, SSL/TLS, authentication, automatic updates, and monitoring."
-  - question: "Can I access my self-hosted OpenClaw remotely?"
-    answer: "Yes. This guide covers two approaches: a public reverse proxy with SSL (Caddy or Nginx) for browser access anywhere, and Tailscale for private, zero-config VPN access. Tailscale is recommended for personal use as it requires no open ports."
+  - question: "Can you self-host OpenClaw?"
+    answer: "Yes. OpenClaw is MIT-licensed and runs wherever Node runs. The official docs include a VPS guide covering providers such as Hetzner, DigitalOcean and Fly.io. The Gateway runs on the server and you connect to it from your own devices."
+  - question: "Should I put OpenClaw behind a public domain?"
+    answer: "Generally no. The Gateway gives full control of your agent to whoever can reach it, so the docs recommend keeping it bound to loopback and reaching it through an SSH tunnel or Tailscale Serve. If you bind it to a LAN or tailnet address, a token or password is required."
+  - question: "How do I connect my laptop to an OpenClaw Gateway on a server?"
+    answer: "Open an SSH tunnel with `ssh -N -L 18789:127.0.0.1:18789 user@your-server`, then set `gateway.mode` to \"remote\" with `gateway.remote.url` set to ws://127.0.0.1:18789 and your gateway token in your local config."
+  - question: "Can several people share one self-hosted OpenClaw?"
+    answer: "The docs treat each Gateway as a single trust boundary. People who trust each other can share one with separate agents and sessions, but for users who shouldn't be able to affect each other, run separate Gateways."
 ---
 
-## Why Self-Host OpenClaw?
+## Why run OpenClaw on a server
 
-Self-hosting gives you full control over your AI agent infrastructure. Your data stays on your hardware, you control the update schedule, and there are no usage limits beyond your LLM API quota.
+On a laptop, your agent goes to sleep when the lid closes. On a server it's always on: scheduled jobs run on time, WhatsApp and Slack messages get answered at 3am, and long tasks don't stop when you lose Wi-Fi.
 
-Self-hosting is ideal when:
+The trade-off is exposure. A server is on the internet, and the OpenClaw Gateway is effectively a remote control for an agent that can run commands and read your accounts. Most of this guide is about getting the "always on" without the "anyone can reach it".
 
-- Privacy is a priority — no third-party data processing
-- You want to run OpenClaw on a home server or NAS
-- Your team needs a shared instance with custom configuration
-- You are already managing infrastructure and want to add AI capabilities
+It follows the official [VPS](https://docs.openclaw.ai/vps) and [remote access](https://docs.openclaw.ai/gateway/remote) docs.
 
-## Prerequisites
+## The shape of the setup
 
-- A Linux server (Ubuntu 22.04+ or Debian 12+ recommended) or a home machine running Docker
-- Docker Engine 24+ and Docker Compose v2
-- A domain name (optional, but required for SSL)
-- SSH access to your server
-- Basic familiarity with the command line
+- The **Gateway runs on the server**, as a background service, listening on `127.0.0.1:18789` (loopback only).
+- **Nothing is published to the internet.** No open port, no public domain.
+- **You reach it through an encrypted path**: an SSH tunnel or Tailscale.
+- **Your laptop's OpenClaw** is configured as a remote client of the server's Gateway.
 
-## Step 1: Initial Server Setup
+## Step 1: Pick a server
 
-Start with a fresh server. Update packages and install Docker:
+Any Linux VPS you can SSH into will do. The docs list providers including Hetzner, DigitalOcean and Fly.io. If you use a hosted model provider (rather than running models locally), the server doesn't do the heavy lifting, so a small instance is usually enough. Running local models is a different story and needs far more memory.
+
+## Step 2: Basic server hygiene
+
+Before installing anything, lock the box down. This is standard for any internet-facing Linux server:
 
 ```bash
 sudo apt update && sudo apt upgrade -y
-curl -fsSL https://get.docker.com | sh
-sudo usermod -aG docker $USER
-```
 
-Log out and back in for the Docker group to take effect.
-
-Install Docker Compose:
-
-```bash
-sudo apt install docker-compose-plugin
-docker compose version
-```
-
-## Step 2: Docker Compose Configuration
-
-Create a project directory:
-
-```bash
-mkdir -p ~/openclaw && cd ~/openclaw
-```
-
-Create `docker-compose.yml`:
-
-```yaml
-version: "3.8"
-
-services:
-  openclaw:
-    image: ghcr.io/openclaw/openclaw:latest
-    container_name: openclaw
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:3000:3000"
-    environment:
-      - OPENCLAW_API_KEY=${OPENCLAW_API_KEY}
-      - OPENCLAW_LLM_PROVIDER=${OPENCLAW_LLM_PROVIDER:-anthropic}
-      - OPENCLAW_LOG_LEVEL=info
-      - OPENCLAW_AUTH_ENABLED=true
-      - OPENCLAW_AUTH_TOKEN=${OPENCLAW_AUTH_TOKEN}
-    volumes:
-      - ./config:/home/openclaw/.config/openclaw
-      - ./data:/home/openclaw/.local/share/openclaw
-      - ./skills:/home/openclaw/.local/share/openclaw/skills
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
-  caddy:
-    image: caddy:2-alpine
-    container_name: caddy
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      - openclaw
-
-volumes:
-  caddy_data:
-  caddy_config:
-```
-
-Note the `127.0.0.1:3000:3000` binding — this ensures OpenClaw is only accessible through the reverse proxy, not directly from the internet.
-
-Create the `.env` file:
-
-```bash
-OPENCLAW_API_KEY=sk-your-llm-key-here
-OPENCLAW_LLM_PROVIDER=anthropic
-OPENCLAW_AUTH_TOKEN=$(openssl rand -hex 32)
-```
-
-## Step 3: Reverse Proxy with Caddy
-
-Caddy automatically handles SSL certificates via Let's Encrypt. Create a `Caddyfile`:
-
-```
-openclaw.yourdomain.com {
-    reverse_proxy openclaw:3000
-
-    header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains"
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        Referrer-Policy "strict-origin-when-cross-origin"
-    }
-
-    log {
-        output file /var/log/caddy/access.log
-    }
-}
-```
-
-Point your domain's DNS A record to your server's IP address. Caddy will automatically provision an SSL certificate on first request.
-
-### Alternative: Nginx
-
-If you prefer Nginx, create `nginx.conf`:
-
-```
-server {
-    listen 80;
-    server_name openclaw.yourdomain.com;
-    return 301 https://$server_name$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    server_name openclaw.yourdomain.com;
-
-    ssl_certificate /etc/letsencrypt/live/openclaw.yourdomain.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/openclaw.yourdomain.com/privkey.pem;
-
-    location / {
-        proxy_pass http://openclaw:3000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-For Nginx, you will need to set up Certbot separately for SSL certificates.
-
-## Step 4: Security Hardening
-
-### Firewall Rules
-
-Allow only essential ports:
-
-```bash
+# Firewall: SSH only
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
 sudo ufw allow ssh
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
 sudo ufw enable
-```
 
-### SSH Hardening
-
-Disable password authentication and root login:
-
-```bash
-sudo sed -i 's/#PermitRootLogin yes/PermitRootLogin no/' /etc/ssh/sshd_config
-sudo sed -i 's/#PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
-sudo systemctl restart sshd
-```
-
-### Docker Security
-
-Run OpenClaw as a non-root user (the official image does this by default). Add additional restrictions:
-
-```yaml
-services:
-  openclaw:
-    # ... existing config ...
-    security_opt:
-      - no-new-privileges:true
-    read_only: true
-    tmpfs:
-      - /tmp
-```
-
-### Fail2Ban
-
-Install Fail2Ban to block brute-force attempts:
-
-```bash
-sudo apt install fail2ban
-sudo systemctl enable fail2ban
-```
-
-### Automatic Security Updates
-
-Enable unattended upgrades:
-
-```bash
-sudo apt install unattended-upgrades
+# Automatic security updates
+sudo apt install -y unattended-upgrades
 sudo dpkg-reconfigure -plow unattended-upgrades
 ```
 
-## Step 5: Tailscale Remote Access
+Use SSH keys, disable password login in `/etc/ssh/sshd_config` (`PasswordAuthentication no`), and run OpenClaw as a normal user, not root.
 
-For private access without exposing ports to the internet, Tailscale creates a zero-config VPN:
+## Step 3: Install OpenClaw
 
-```bash
-curl -fsSL https://tailscale.com/install.sh | sh
-sudo tailscale up
-```
-
-Access OpenClaw via your Tailscale IP (no Caddy or open ports needed):
-
-```
-http://100.x.y.z:3000
-```
-
-Tailscale is ideal for personal use. For team access, use Tailscale's ACLs to control who can reach your OpenClaw instance.
-
-If using Tailscale only (no public access), simplify your compose file by removing Caddy and binding directly:
-
-```yaml
-ports:
-  - "3000:3000"
-```
-
-Then close ports 80 and 443 in your firewall.
-
-## Step 6: Monitoring
-
-### Health Checks
-
-The Docker Compose health check monitors OpenClaw automatically. For external monitoring, use a service like Uptime Kuma:
-
-```yaml
-services:
-  uptime-kuma:
-    image: louislam/uptime-kuma:latest
-    container_name: uptime-kuma
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:3001:3001"
-    volumes:
-      - ./uptime-kuma:/app/data
-```
-
-### Log Management
-
-View OpenClaw logs:
+As your normal user:
 
 ```bash
-docker compose logs -f openclaw
+curl -fsSL https://openclaw.ai/install.sh | bash
 ```
 
-For persistent log management, add a log rotation config:
-
-```yaml
-services:
-  openclaw:
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-```
-
-### Resource Monitoring
-
-Check container resource usage:
+Make sure the server has Node 24.16+ or 26.1+ first. Then onboard and install the Gateway as a service:
 
 ```bash
-docker stats openclaw
+openclaw onboard --install-daemon
 ```
 
-For long-term monitoring, consider adding cAdvisor or Prometheus + Grafana to your compose stack.
-
-## Step 7: Backups
-
-### Automated Backups
-
-Create a backup script at `~/openclaw/backup.sh`:
+On Linux, the Gateway runs as a **systemd user service** (`openclaw-gateway.service`). User services normally stop when you log out. On a headless server, enable lingering so it keeps running:
 
 ```bash
-#!/bin/bash
-BACKUP_DIR=~/openclaw-backups
-TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-
-mkdir -p $BACKUP_DIR
-tar -czf "$BACKUP_DIR/openclaw-$TIMESTAMP.tar.gz" \
-  -C ~/openclaw config/ data/ skills/ .env docker-compose.yml Caddyfile
-
-# Keep only last 7 days of backups
-find $BACKUP_DIR -name "openclaw-*.tar.gz" -mtime +7 -delete
+sudo loginctl enable-linger "$USER"
 ```
 
-Schedule it with cron:
+Check it:
 
 ```bash
-chmod +x ~/openclaw/backup.sh
-crontab -e
-# Add: 0 3 * * * ~/openclaw/backup.sh
+openclaw gateway status
+openclaw doctor
 ```
 
-### Restoring from Backup
+If you'd rather run it in containers, see our [Docker guide](/tutorials/openclaw-docker-setup). The access advice below applies either way.
+
+## Step 4: Keep the Gateway on loopback
+
+By default the Gateway binds to loopback, which means only programs on the server itself can reach it. Leave it that way. The firewall from Step 2 is a second layer, not the main protection.
+
+Set a gateway token regardless, so that anything that does reach it must authenticate:
 
 ```bash
-cd ~/openclaw
-docker compose down
-tar -xzf ~/openclaw-backups/openclaw-20260227_030000.tar.gz -C ~/openclaw
-docker compose up -d
+openclaw config set gateway.auth.token "$(openssl rand -hex 32)"
 ```
 
-## Launching the Stack
+(You can also supply it with the `OPENCLAW_GATEWAY_TOKEN` environment variable.) If you ever bind the Gateway to a LAN or tailnet address instead of loopback, OpenClaw requires a token or password.
 
-Start everything:
+## Step 5: Reach it from your laptop
+
+### Option A: SSH tunnel
+
+The simplest route uses the SSH access you already have:
 
 ```bash
-cd ~/openclaw
-docker compose up -d
+ssh -N -L 18789:127.0.0.1:18789 you@your-server
 ```
 
-Verify all services are running:
+While that's running, `http://127.0.0.1:18789/` on your laptop is the server's dashboard. Nothing new is exposed.
+
+### Option B: Tailscale
+
+If you use [Tailscale](https://tailscale.com), install it on the server and your devices, and use **Tailscale Serve** to make the Gateway reachable only inside your tailnet. This is handy for phones and tablets, where keeping an SSH tunnel open is awkward. Use Tailscale's access controls to limit which of your devices can reach it.
+
+### Connecting your local OpenClaw as a client
+
+To have the `openclaw` command on your laptop talk to the server's Gateway, set it to remote mode in your laptop's `~/.openclaw/openclaw.json`:
+
+```json5
+{
+  gateway: {
+    mode: "remote",
+    remote: {
+      url: "ws://127.0.0.1:18789", // the SSH tunnel's local end
+      token: "your-gateway-token",
+    },
+  },
+}
+```
+
+For a Gateway reached directly on a tailnet, the docs describe a `transport: "direct"` setting with a `ws://` or `wss://` URL, and a `gateway.remote.sshTarget` option that lets OpenClaw manage the SSH tunnel for you.
+
+## Step 6: Harden the agent itself
+
+A locked-down server doesn't help if the agent will do anything anyone asks it to. On a server that's always reachable through chat:
+
+- **Turn on the sandbox** so the agent's commands and file tools run in locked-down containers:
+
+  ```json5
+  { agents: { defaults: { sandbox: { mode: "non-main", scope: "session", workspaceAccess: "none" } } } }
+  ```
+
+- **Restrict who can message it.** Keep each channel's `dmPolicy` on `pairing` (the default) or `allowlist`.
+- **Deny risky tools** to agents that untrusted people can reach. The docs suggest denying `gateway`, `cron`, `sessions_spawn` and `sessions_send`.
+- **Run the built-in audit:** `openclaw security audit` (add `--deep` for a longer scan).
+
+## Sharing a server with other people
+
+The docs are explicit that one Gateway is one trust boundary. It's not built to keep users who don't trust each other apart. A family or a small team who trust each other can share one, with separate agents (`openclaw agents add`) and per-person sessions (`session.dmScope: "per-channel-peer"`). For anyone else, run separate Gateways, ideally on separate machines or at least separate OS users.
+
+## Backups and updates
+
+Everything that matters lives in `~/.openclaw`: config, credentials, sessions and workspace. Back it up somewhere private, since it contains credentials. The CLI also has `openclaw backup` commands for creating, verifying and restoring backups.
+
+To update:
 
 ```bash
-docker compose ps
+openclaw update
+openclaw doctor
 ```
 
-Visit `https://openclaw.yourdomain.com` (or your Tailscale IP) to access the web UI.
+Run `doctor` after every update. Most of OpenClaw's recent recovery tooling lives there.
 
-## Updating
+## Monitoring
 
-Pull the latest images and restart:
+- `openclaw gateway status` and `openclaw logs --follow` on the server.
+- `openclaw status --usage` shows provider quotas, so you can spot a runaway job before it gets expensive.
+- For an external uptime check, run it on the server itself against `http://127.0.0.1:18789/healthz`, rather than exposing the Gateway to a monitoring service.
 
-```bash
-cd ~/openclaw
-docker compose pull
-docker compose up -d
-```
+## Further reading
 
-Always back up before updating:
+- [Run OpenClaw in Docker](/tutorials/openclaw-docker-setup)
+- [Is OpenClaw safe?](/blog/is-openclaw-safe)
+- [Automate tasks with OpenClaw](/tutorials/openclaw-workflow-automation)
 
-```bash
-~/openclaw/backup.sh && docker compose pull && docker compose up -d
-```
-
-## Further Reading
-
-- [How to Run OpenClaw in Docker](/tutorials/openclaw-docker-setup) — Docker fundamentals and detailed configuration
-- [Is OpenClaw Safe? A Complete Security Guide](/blog/is-openclaw-safe) — Understand the security model and risks
-- [OpenClaw for Enterprise](/blog/openclaw-enterprise-guide) — Scaling self-hosted OpenClaw for teams
+Sources: OpenClaw docs on [VPS hosting](https://docs.openclaw.ai/vps), [remote access](https://docs.openclaw.ai/gateway/remote), [the Gateway](https://docs.openclaw.ai/gateway), [security](https://docs.openclaw.ai/gateway/security) and [sandboxing](https://docs.openclaw.ai/gateway/sandboxing).

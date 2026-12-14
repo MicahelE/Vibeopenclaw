@@ -1,313 +1,184 @@
 ---
-title: "OpenClaw Slack Bot Setup: Team AI Assistant in Minutes"
-description: "Set up an OpenClaw-powered Slack bot for your team. Covers Slack App creation, the Slack skill installation, commands, channel management, and security best practices."
+title: "OpenClaw Slack Bot Setup: Team AI Assistant in Slack"
+description: "Connect OpenClaw to Slack with the official Slack channel: install the plugin, create the Slack app from a manifest, configure Socket Mode tokens safely, control who can use the bot, and keep conversations separate."
 date: "2026-02-23"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["slack", "bot", "integrations", "teams"]
 category: "integrations"
 faqs:
-  - question: "How does the OpenClaw Slack bot work?"
-    answer: "The Slack bot connects your OpenClaw instance to Slack via the official Slack skill. When someone mentions the bot or sends it a DM, the message is forwarded to OpenClaw for processing. OpenClaw executes the task and posts the response back to Slack. The bot runs on your infrastructure, so all data stays under your control."
-  - question: "Is the OpenClaw Slack bot free?"
-    answer: "Yes. The Slack skill is free and open-source. You need a free Slack App (created in your workspace) and a running OpenClaw instance. The only costs are your LLM API usage fees, which depend on how actively your team uses the bot."
-  - question: "Can I restrict which channels the bot responds in?"
-    answer: "Yes. The Slack skill supports channel allowlists and denylists. You can restrict the bot to specific channels, prevent it from responding in sensitive channels, and configure different permissions per channel."
+  - question: "How does OpenClaw connect to Slack?"
+    answer: "Through the official Slack channel plugin (`openclaw plugins install @openclaw/slack`). You create a Slack app from a manifest, and OpenClaw connects using Socket Mode by default, so you don't need a public URL."
+  - question: "Which Slack tokens does OpenClaw need?"
+    answer: "For Socket Mode, a bot token (the Bot User OAuth Token from installing the app) and an app-level token with the `connections:write` scope. They go in `channels.slack.botToken` and `channels.slack.appToken`, ideally as references to the SLACK_BOT_TOKEN and SLACK_APP_TOKEN environment variables."
+  - question: "Can anyone in my workspace use the bot?"
+    answer: "Not by default. Slack DMs use the pairing policy, so each new person needs approval. You can switch to an allowlist with `dmPolicy` and `allowFrom`, and control channel access with `groupPolicy` and per-channel settings."
+  - question: "Does the Slack bot need a public URL?"
+    answer: "Not in Socket Mode, which is the default. OpenClaw opens an outbound connection to Slack. HTTP mode (with a signing secret and a Request URL) is available if you need it, but it does require a public endpoint."
 ---
 
-## Overview
+## What you're building
 
-A Slack bot powered by OpenClaw gives your team an AI assistant directly in your messaging platform. Team members can ask questions, run automations, and trigger workflows without leaving Slack.
+OpenClaw has a built-in **Slack channel**. Once it's set up, people can DM your agent or mention it in channels, and it replies in Slack using its usual tools and skills. You can also send scheduled job results into Slack channels.
 
-This guide walks you through creating a Slack App, installing the OpenClaw Slack skill, and configuring the bot for your team.
+By default it uses Slack's **Socket Mode**. OpenClaw opens a connection *out* to Slack, so your Gateway can stay on a private network with no public URL.
 
-## Prerequisites
+This guide follows the official [Slack setup](https://docs.openclaw.ai/channels/slack/setup) and [manifest and scopes](https://docs.openclaw.ai/channels/slack/manifest-and-scopes) docs.
 
-- A running OpenClaw instance (local or [self-hosted](/tutorials/openclaw-self-hosting-guide))
-- Admin access to your Slack workspace
-- Node.js 20+ installed
+## Before you start
 
-## Step 1: Create a Slack App
+- OpenClaw installed and running ([setup guide](/tutorials/getting-started-with-openclaw)). For a team bot, a [server install](/tutorials/openclaw-self-hosting-guide) is better than a laptop that goes to sleep.
+- Permission to create and install apps in your Slack workspace.
 
-1. Go to [api.slack.com/apps](https://api.slack.com/apps) and click **Create New App**
-2. Choose **From scratch**
-3. Name your app (e.g., "OpenClaw Bot") and select your workspace
-4. Click **Create App**
+**A word on trust.** Everyone who can talk to the bot is giving instructions to an agent with your agent's access. The docs treat one Gateway as one trust boundary. For a team, that usually means a dedicated agent with limited tools, not your personal assistant with access to your inbox. More on this below.
 
-### Configure Bot Permissions
-
-Navigate to **OAuth & Permissions** and add these **Bot Token Scopes**:
-
-| Scope | Purpose |
-|-------|---------|
-| `chat:write` | Send messages |
-| `app_mentions:read` | Respond to @mentions |
-| `im:history` | Read DM messages |
-| `im:write` | Send DM responses |
-| `channels:history` | Read channel messages (when mentioned) |
-| `channels:read` | List channels |
-| `users:read` | Identify who sent a message |
-
-### Enable Events
-
-Go to **Event Subscriptions** and enable events. You will set the Request URL after installing the skill.
-
-Subscribe to these **bot events**:
-
-- `app_mention` — triggers when someone @mentions the bot
-- `message.im` — triggers on direct messages to the bot
-
-### Install to Workspace
-
-Go to **Install App** and click **Install to Workspace**. Authorize the permissions.
-
-Save the **Bot User OAuth Token** (starts with `xoxb-`) and the **Signing Secret** (found under Basic Information).
-
-## Step 2: Install the OpenClaw Slack Skill
+## Step 1: Install the Slack plugin
 
 ```bash
-claw skill install slack-bot
+openclaw plugins install @openclaw/slack
 ```
 
-During installation, you will be prompted for:
+## Step 2: Create the Slack app from a manifest
 
-- **Bot Token**: Your `xoxb-` token from step 1
-- **Signing Secret**: From the Slack App's Basic Information page
-- **Port**: The port for the webhook endpoint (default: 3100)
+1. Go to [api.slack.com/apps](https://api.slack.com/apps) and choose **Create New App → From a manifest**.
+2. Pick your workspace.
+3. Paste the manifest from the [OpenClaw Slack manifest docs](https://docs.openclaw.ai/channels/slack/manifest-and-scopes). It enables Socket Mode and sets up the scopes, events and the `/openclaw` slash command.
+4. Click **Next**, then **Create**.
 
-## Step 3: Configure the Webhook URL
+The docs provide a recommended set of scopes and a minimal one. The minimal bot scopes are:
 
-The Slack skill starts a webhook server. You need to expose it to the internet so Slack can send events.
+`app_mentions:read`, `assistant:write`, `channels:history`, `channels:read`, `chat:write`, `commands`, `groups:history`, `groups:read`, `im:history`, `im:read`, `im:write`, `users:read`
 
-### For Local Development
+The recommended set adds things like reactions, pins, files and emoji. Start with the minimal set and add scopes when you need a feature. Every scope is something the bot can do in your workspace.
 
-Use a tunnel service:
+## Step 3: Get the two tokens
+
+1. **App-level token:** in your app's **Basic Information** page, under **App-Level Tokens**, click **Generate Token and Scopes**, add the `connections:write` scope and save. Copy the token.
+2. **Bot token:** go to **Install App**, click **Install to Workspace**, approve, and copy the **Bot User OAuth Token**.
+
+## Step 4: Configure OpenClaw
+
+Keep the tokens out of your config file. Put them in environment variables (for example in `~/.openclaw/.env`):
 
 ```bash
-# Using ngrok
-ngrok http 3100
+SLACK_APP_TOKEN=...
+SLACK_BOT_TOKEN=...
 ```
 
-Copy the HTTPS URL and set it as the Request URL in Slack's Event Subscriptions:
+Then create a small config patch, `slack.socket.patch.json5`, that points at them:
 
-```
-https://your-ngrok-url.ngrok.io/slack/events
-```
-
-### For Production
-
-If your OpenClaw instance is publicly accessible (e.g., behind Caddy or Nginx), add a route for the Slack webhook:
-
-```
-# Caddyfile
-openclaw.yourdomain.com {
-    handle /slack/* {
-        reverse_proxy localhost:3100
-    }
-    handle {
-        reverse_proxy localhost:3000
-    }
+```json5
+{
+  channels: {
+    slack: {
+      enabled: true,
+      mode: "socket",
+      appToken: { source: "env", provider: "default", id: "SLACK_APP_TOKEN" },
+      botToken: { source: "env", provider: "default", id: "SLACK_BOT_TOKEN" },
+    },
+  },
 }
 ```
 
-Set the Request URL to:
-
-```
-https://openclaw.yourdomain.com/slack/events
-```
-
-Slack will send a verification challenge. If the skill is running, it responds automatically.
-
-## Step 4: Configure the Bot
-
-Edit the Slack skill configuration:
+Preview it, then apply it:
 
 ```bash
-claw skill config slack-bot
+openclaw config patch --file ./slack.socket.patch.json5 --dry-run
+openclaw config patch --file ./slack.socket.patch.json5
 ```
 
-Or edit directly at `~/.config/openclaw/skills/slack-bot/config.yaml`:
+(For a single Slack account, OpenClaw will also fall back to `SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` from the environment on its own. Tokens set in config take priority.)
 
-```yaml
-# Bot identity
-bot_name: "OpenClaw"
-bot_emoji: ":robot_face:"
+## Step 5: Start and test
 
-# Channel restrictions
-channels:
-  allowlist:
-    - "#dev-team"
-    - "#engineering"
-    - "#openclaw-bot"
-  denylist:
-    - "#general"
-    - "#announcements"
+If the Gateway isn't already running as a service:
 
-# Response behavior
-response:
-  thread_replies: true          # Reply in threads by default
-  max_response_length: 4000     # Slack message limit
-  typing_indicator: true        # Show "typing..." while processing
-
-# Permissions
-permissions:
-  allow_commands: true           # Allow shell command execution
-  allow_file_access: false       # Restrict file system access
-  allowed_skills:                # Which skills the bot can use
-    - "git-helper"
-    - "jira-integration"
-    - "code-reviewer"
+```bash
+openclaw gateway
 ```
 
-## Step 5: Test the Bot
+Then DM the bot in Slack. Under the default **pairing** policy, your first message gets a pairing code. Approve it on the Gateway machine:
 
-In Slack, mention the bot in an allowed channel:
-
-```
-@OpenClaw What is the current time?
-```
-
-Or send a direct message:
-
-```
-Summarize the latest commits in our main repo
+```bash
+openclaw pairing list slack
+openclaw pairing approve slack <CODE>
 ```
 
-The bot should respond within a few seconds.
+Now invite the bot to a channel and mention it. You can also use the `/openclaw` slash command.
 
-## Available Commands
+## Controlling who can use it
 
-The Slack bot responds to natural language, but also supports structured commands:
+**Direct messages** follow `channels.slack.dmPolicy`:
 
-| Command | Description |
-|---------|-------------|
-| `@OpenClaw help` | Show available commands |
-| `@OpenClaw status` | Check OpenClaw system status |
-| `@OpenClaw run [task]` | Execute a specific task |
-| `@OpenClaw workflow [name]` | Trigger a named workflow |
-| `@OpenClaw skills` | List available skills |
+- `pairing` (default): approve each person once
+- `allowlist`: only the users in `allowFrom`
+- `open`: anyone in the workspace (requires `"*"` in `allowFrom`)
+- `disabled`: no DMs
 
-### Custom Slash Commands
+**Channels** follow `groupPolicy` (`allowlist`, `open` or `disabled`), with per-channel settings under `channels.slack.channels`. For a team bot, an allowlist of the channels it should work in is the safest starting point.
 
-Register slash commands in your Slack App for quicker access:
+## Keeping people's conversations separate
 
-1. Go to **Slash Commands** in your Slack App settings
-2. Create a new command (e.g., `/claw`)
-3. Set the Request URL to `https://openclaw.yourdomain.com/slack/commands`
+By default, all direct messages go into one shared session. With several people using the bot, give each person their own:
 
-Now your team can type:
-
-```
-/claw run tests for the auth module
+```json5
+{
+  session: { dmScope: "per-channel-peer" },
+}
 ```
 
-## Channel Management
+Otherwise one person's conversation can show up in another person's replies.
 
-### Per-Channel Configuration
+## Giving the team its own agent
 
-Different channels can have different capabilities:
+Rather than exposing your personal agent, create a separate one for the team and route Slack to it:
 
-```yaml
-channel_overrides:
-  "#dev-team":
-    allow_commands: true
-    allow_file_access: true
-    allowed_skills: ["*"]
-  "#support":
-    allow_commands: false
-    allow_file_access: false
-    allowed_skills: ["faq-responder"]
+```bash
+openclaw agents add team --workspace ~/team-workspace
+openclaw agents list --bindings
 ```
 
-### Rate Limiting
+Bind the Slack channel to that agent in the `bindings` section of your config (matching on `channel: "slack"`), then lock it down:
 
-Prevent bot abuse with rate limits:
+- Give it only the skills and MCP servers the team needs.
+- Turn on the **sandbox** for it.
+- Deny tools that shouldn't be reachable from chat. The docs suggest `gateway`, `cron`, `sessions_spawn` and `sessions_send` for untrusted surfaces.
 
-```yaml
-rate_limits:
-  per_user:
-    requests: 20
-    period: "1h"
-  per_channel:
-    requests: 100
-    period: "1h"
-  global:
-    requests: 500
-    period: "1h"
+The [multi-agent docs](https://docs.openclaw.ai/concepts/multi-agent) cover bindings in detail.
+
+## Posting scheduled updates to Slack
+
+Automations can deliver straight into a channel:
+
+```bash
+openclaw automations create "0 9 * * 1" "Summarize last week's merged pull requests in our main repo." \
+  --name "Weekly PR summary" \
+  --session isolated \
+  --announce \
+  --channel slack \
+  --to "channel:C1234567890"
 ```
 
-### User Permissions
+Use the channel's ID (from the channel details in Slack), not its name. See the [automation tutorial](/tutorials/openclaw-workflow-automation).
 
-Restrict who can use the bot:
+## HTTP mode instead of Socket Mode
 
-```yaml
-user_permissions:
-  admins:
-    - "U0123456789"     # Slack user IDs
-  allowed_users: "*"     # Everyone in the workspace
-  blocked_users: []
-```
-
-## Security Best Practices
-
-### Token Security
-
-- Store tokens in environment variables, never in code
-- Rotate the Bot Token periodically
-- Use the Signing Secret to verify incoming requests
-
-### Principle of Least Privilege
-
-- Only grant the bot scopes it actually needs
-- Restrict channel access to relevant channels
-- Limit which skills the bot can invoke
-
-### Audit Trail
-
-Enable logging for all bot interactions:
-
-```yaml
-logging:
-  enabled: true
-  log_file: /var/log/openclaw/slack-bot.log
-  include:
-    - user
-    - channel
-    - command
-    - response_time
-```
-
-### Data Handling
-
-- The bot processes messages on your infrastructure
-- No message content is sent to Slack's servers beyond what Slack already handles
-- Set auto-delete for conversation history if compliance requires it
+If your organisation doesn't allow Socket Mode, the Slack channel can receive events over HTTP instead: set `mode: "http"`, add the app's `signingSecret`, and point the Slack app's Request URL at your Gateway's `webhookPath` (`/slack/events` by default). This needs the Gateway reachable from the internet, so it's more work to do safely. Socket Mode is the better default.
 
 ## Troubleshooting
 
-### Bot not responding to mentions
+**The bot doesn't answer DMs.** Check for a pending pairing code: `openclaw pairing list slack`.
 
-1. Verify the Event Subscription URL is correct and verified
-2. Check that `app_mention` event is subscribed
-3. Confirm the channel is not in the denylist
-4. Check OpenClaw logs: `claw skill logs slack-bot`
+**It ignores a channel.** Make sure the bot is invited to the channel, that you mentioned it, and that the channel is allowed by `groupPolicy`.
 
-### "Invalid signature" errors
+**It won't connect.** Run `openclaw channels status --probe` and `openclaw logs --follow`. Check that the app-level token has the `connections:write` scope.
 
-The Signing Secret may be incorrect. Re-copy it from the Slack App's Basic Information page.
+**Some features don't work, like reactions or files.** You're probably on the minimal scopes. Add the scope in the Slack app settings and reinstall the app to the workspace.
 
-### Slow responses
+## Further reading
 
-LLM API latency is usually the bottleneck. Consider:
-- Using a faster model for Slack interactions
-- Enabling response caching for common questions
-- Reducing the max context size for the bot
+- [Automate tasks with OpenClaw](/tutorials/openclaw-workflow-automation)
+- [OpenClaw for teams and companies](/blog/openclaw-enterprise-guide)
+- [Connect OpenClaw to WhatsApp](/tutorials/openclaw-whatsapp-bot-setup)
 
-### Message truncation
-
-Slack has a 4,000 character limit per message. Long responses are automatically split into multiple messages. Adjust `max_response_length` if needed.
-
-## Further Reading
-
-- [OpenClaw WhatsApp Bot Setup](/tutorials/openclaw-whatsapp-bot-setup) — Connect OpenClaw to WhatsApp for personal AI messaging
-- [OpenClaw Workflow Automation](/tutorials/openclaw-workflow-automation) — Trigger workflows from Slack commands
-- [OpenClaw for Enterprise](/blog/openclaw-enterprise-guide) — Team deployment and management
+Sources: OpenClaw docs on [Slack](https://docs.openclaw.ai/channels/slack), [Slack setup](https://docs.openclaw.ai/channels/slack/setup), [manifest and scopes](https://docs.openclaw.ai/channels/slack/manifest-and-scopes), [access control](https://docs.openclaw.ai/gateway/security/access-control) and [multi-agent routing](https://docs.openclaw.ai/concepts/multi-agent).

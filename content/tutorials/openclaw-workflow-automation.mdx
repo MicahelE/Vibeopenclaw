@@ -1,399 +1,157 @@
 ---
-title: "OpenClaw Workflow Automation: Build AI-Powered Workflows"
-description: "Learn to build automated workflows with OpenClaw. Create triggers, chain skills, schedule recurring tasks, and handle errors in your AI-powered automation pipelines."
+title: "OpenClaw Workflow Automation: Scheduled Jobs, Delivery and Webhooks"
+description: "How to automate recurring work in OpenClaw with Automations: one-shot, interval and cron schedules, delivering results to Slack, Telegram or WhatsApp, managing jobs, and triggering the agent from webhooks."
 date: "2026-02-26"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["workflows", "automation", "productivity", "advanced"]
 category: "automation"
 faqs:
-  - question: "What is an OpenClaw workflow?"
-    answer: "An OpenClaw workflow is a sequence of automated steps that execute in order. Each step can run a skill, execute a command, call an API, or make a decision based on previous results. Workflows can be triggered manually, on a schedule, or by events like file changes or webhooks."
-  - question: "How do I schedule an OpenClaw workflow?"
-    answer: "Use the `claw workflow schedule` command with a cron expression. For example, `claw workflow schedule daily-report --cron '0 9 * * *'` runs the daily-report workflow at 9 AM every day. OpenClaw uses the system cron daemon under the hood."
-  - question: "Can OpenClaw workflows call external APIs?"
-    answer: "Yes. Workflows can use the built-in fetch skill, MCP servers with HTTP capabilities, or custom skills that wrap API calls. You can chain API calls together, pass data between steps, and handle errors at each stage."
+  - question: "How do I schedule a recurring task in OpenClaw?"
+    answer: "Use `openclaw automations create` with a cron expression and a prompt, for example `openclaw automations create \"0 9 * * 1-5\" \"Summarize my inbox.\" --name \"Inbox summary\" --session isolated`. You can also use `--every 30m` for intervals or `--at` for a one-off time. `openclaw cron` is an alias for the same command."
+  - question: "Can OpenClaw send the results of a scheduled job to Slack or WhatsApp?"
+    answer: "Yes. Add `--announce --channel slack --to \"channel:C1234567890\"` (or another connected channel and target) to the job. You can also post the result to a URL with `--webhook <url>`."
+  - question: "Can something outside OpenClaw trigger the agent?"
+    answer: "Yes. Turn on hooks (`hooks.enabled` and a `hooks.token`) and external services can POST to endpoints such as /hooks/agent and /hooks/wake on the Gateway, authenticated with an Authorization: Bearer header or x-openclaw-token."
 ---
 
-## What Are Workflows?
+## How automation works in OpenClaw
 
-Workflows turn OpenClaw from a one-shot task runner into a powerful automation engine. Instead of typing individual commands, you define a sequence of steps that OpenClaw executes autonomously.
+OpenClaw doesn't use workflow files or step pipelines. Its automation model is simpler. You give the agent a **prompt** and a **schedule**, and at each scheduled time the agent runs that prompt with all its usual tools and skills. Then it delivers the result wherever you tell it to.
 
-Use workflows for:
+The feature is called **Automations**, and you manage it with `openclaw automations` (`openclaw cron` is an alias). Anything you could ask the agent in chat ("summarize what changed in this repo", "check these three sites", "draft my weekly update") can be put on a schedule.
 
-- Morning standup reports from git logs and project boards
-- Automated code review pipelines
-- Data processing and transformation chains
-- Scheduled maintenance tasks
-- Event-driven notifications and responses
+This guide follows the [official automation docs](https://docs.openclaw.ai/automation/cron-jobs).
 
-## Creating Your First Workflow
+## Your first scheduled job
 
-Workflows are defined in YAML files stored in `~/.config/openclaw/workflows/`:
+A weekday morning summary, delivered to Slack:
 
 ```bash
-mkdir -p ~/.config/openclaw/workflows
+openclaw automations create "0 8 * * 1-5" \
+  "Summarize yesterday's commits in ~/projects/myapp and list anything that looks risky." \
+  --name "Morning commit summary" \
+  --tz "America/New_York" \
+  --session isolated \
+  --announce \
+  --channel slack \
+  --to "channel:C1234567890"
 ```
 
-Create a simple workflow at `~/.config/openclaw/workflows/daily-summary.yaml`:
+Piece by piece:
 
-```yaml
-name: daily-summary
-description: Generate a daily summary of project activity
+- **`"0 8 * * 1-5"`** is a cron expression: 8:00, Monday to Friday.
+- **The second argument** is the prompt the agent runs.
+- **`--tz`** sets the time zone. Without it, cron expressions use the Gateway machine's time zone.
+- **`--session isolated`** runs the job in its own session, so it doesn't clutter your main conversation. Use `--session main` when you want the job to happen inside your ongoing chat.
+- **`--announce --channel slack --to ...`** delivers the result. Slack and Discord targets use prefixes like `channel:<id>` and `user:<id>`. A Telegram chat ID looks like `-1001234567890`.
 
-steps:
-  - name: get-commits
-    action: run
-    prompt: "List all git commits from the last 24 hours in ~/projects/myapp. Format as bullet points with author and message."
-    output: commits
+`--channel` is required if you have more than one channel connected.
 
-  - name: get-issues
-    action: run
-    prompt: "Check the GitHub issues for myorg/myapp. List any new or updated issues from today."
-    output: issues
+## Three kinds of schedule
 
-  - name: generate-summary
-    action: run
-    prompt: |
-      Create a concise daily summary using this data:
-
-      Recent Commits:
-      {{commits}}
-
-      Issue Updates:
-      {{issues}}
-
-      Format as a brief standup-style update.
-    output: summary
-
-  - name: send-notification
-    action: skill
-    skill: slack-notify
-    params:
-      channel: "#dev-updates"
-      message: "{{summary}}"
-```
-
-Run it:
+**Cron expressions** for calendar-style schedules:
 
 ```bash
-claw workflow run daily-summary
+openclaw automations add --name "Weekly review" --cron "0 17 * * 5" --tz "Europe/Berlin" --session isolated --message "Draft my weekly review from this week's notes."
 ```
 
-## Workflow Anatomy
-
-Every workflow has these components:
-
-### Steps
-
-Each step has:
-- `name` — unique identifier for the step
-- `action` — what to do: `run` (prompt), `skill` (execute a skill), `command` (shell command), or `condition` (branch logic)
-- `output` — variable name to store the result (accessible in later steps via `{{variable}}`)
-
-### Variables and Data Flow
-
-Steps pass data using template variables:
-
-```yaml
-steps:
-  - name: fetch-data
-    action: command
-    command: "curl -s https://api.example.com/stats"
-    output: api_response
-
-  - name: analyze
-    action: run
-    prompt: "Analyze this API response and highlight anomalies: {{api_response}}"
-    output: analysis
-```
-
-### Environment Variables
-
-Access environment variables with `${}`:
-
-```yaml
-steps:
-  - name: deploy
-    action: command
-    command: "ssh ${DEPLOY_HOST} 'cd /app && git pull && docker compose up -d'"
-```
-
-## Triggers and Actions
-
-### Manual Triggers
+**Intervals** for "every so often":
 
 ```bash
-claw workflow run workflow-name
+openclaw automations add --name "Site monitor" --every 30m --session isolated \
+  --message "Check that https://example.com returns 200. Only report problems." --no-deliver
 ```
 
-### Scheduled Triggers
+**One-off times** for reminders:
 
 ```bash
-# Every day at 9 AM
-claw workflow schedule daily-summary --cron "0 9 * * *"
-
-# Every Monday at 8 AM
-claw workflow schedule weekly-review --cron "0 8 * * 1"
-
-# Every 6 hours
-claw workflow schedule health-check --cron "0 */6 * * *"
+openclaw automations create "2027-02-01T16:00:00Z" \
+  --name "Reminder" \
+  --session main \
+  --system-event "Reminder: send the invoice to Acme." \
+  --wake now \
+  --delete-after-run
 ```
 
-List scheduled workflows:
+`--at` also accepts relative times like `20m`. Times without an offset are read as UTC unless you pass `--tz`. Note that `--tz` doesn't work with `--every`.
+
+Two details that trip people up:
+
+- Cron jobs at the top of the hour are **staggered by up to five minutes**. If a job needs to run on the exact minute, add `--exact`.
+- In cron expressions, if you set both a day of the month and a day of the week, the job runs when *either* matches.
+
+## Managing jobs
 
 ```bash
-claw workflow schedule list
+openclaw automations list --all
+openclaw automations show <jobId>
+openclaw automations runs <jobId>
+openclaw automations run <jobId> --wait
+openclaw automations edit <jobId> --every 1h
+openclaw automations disable <jobId>
+openclaw automations enable <jobId>
+openclaw automations remove <jobId>
 ```
 
-### File Watch Triggers
+`run --wait` triggers a job immediately and waits for the result. Run it once after creating a job to check the prompt actually does what you want.
 
-Trigger workflows when files change:
+## Writing prompts that work unattended
 
-```yaml
-name: auto-lint
-trigger:
-  watch:
-    paths:
-      - "~/projects/myapp/src/**/*.ts"
-    events: ["modify", "create"]
+A scheduled prompt runs with nobody watching, so write it differently from a chat message:
 
-steps:
-  - name: lint
-    action: command
-    command: "cd ~/projects/myapp && npm run lint:fix"
+- **Say exactly where to look.** Give paths, repositories, URLs. "My project" is ambiguous at 8am.
+- **Say what to do when there's nothing to report.** "Only report problems" or "If nothing changed, reply with 'No changes'" keeps your channel quiet.
+- **Ask for a fixed format.** A short list in the same shape every day is easier to skim.
+- **Keep one job per task.** Two small jobs are easier to debug than one big one.
+
+## When the machine was off
+
+If the Gateway was down when a job was due, OpenClaw can catch up on missed runs. If you'd rather skip them (so you don't get five reminders when your laptop wakes up), set:
+
+```json5
+// ~/.openclaw/openclaw.json
+{
+  cron: { skipMissedJobs: true },
+}
 ```
 
-### Webhook Triggers
+To pause all automations, set `cron.enabled: false`.
 
-Expose a workflow as an HTTP endpoint:
+## Heartbeats
 
-```yaml
-name: pr-review
-trigger:
-  webhook:
-    path: "/hooks/pr-review"
-    method: POST
+The old "heartbeat" feature, where the agent checks in on its own, is now an ordinary automation. Setup creates a **Proactive check** job that's disabled by default. You can enable and edit it like any other job. If you configured heartbeats on an older version, `openclaw doctor --fix` migrates them.
 
-steps:
-  - name: review
-    action: run
-    prompt: "Review the PR at {{webhook.body.pull_request.url}}. Check for security issues and code quality."
+## Triggering the agent from outside: webhooks
+
+Schedules cover time-based work. For event-based work, such as a new GitHub issue, a form submission or a monitoring alert, turn on the Gateway's webhook endpoints:
+
+```json5
+{
+  hooks: {
+    enabled: true,
+    token: "${OPENCLAW_HOOKS_TOKEN}",
+  },
+}
 ```
 
-## Chaining Skills
+This exposes endpoints under `/hooks` on the Gateway, including `POST /hooks/agent` (run the agent), `POST /hooks/wake` and named mappings at `POST /hooks/<name>`. Callers authenticate with a header, either `Authorization: Bearer <token>` or `x-openclaw-token: <token>`. Tokens in the query string are rejected.
 
-Skills are the building blocks of powerful workflows. Chain them for complex automations:
+The Gateway listens on loopback by default. To receive webhooks from the internet you need to expose it safely, for example through a reverse proxy or a tunnel. See our [self-hosting guide](/tutorials/openclaw-self-hosting-guide). Check the [hooks documentation](https://docs.openclaw.ai/automation) for the request body each endpoint expects and how to map named hooks.
 
-```yaml
-name: content-pipeline
-description: Process and publish content
+## Security
 
-steps:
-  - name: scrape
-    action: skill
-    skill: web-scraper
-    params:
-      url: "{{input.url}}"
-    output: raw_content
+An automation runs with the agent's full access, unattended. A few habits:
 
-  - name: summarize
-    action: run
-    prompt: "Summarize this content in 3 paragraphs: {{raw_content}}"
-    output: summary
+- Keep scheduled jobs in **isolated sessions**, unless they really need your main conversation.
+- **Turn on the sandbox** for agents that run unattended jobs (see [Is OpenClaw safe?](/blog/is-openclaw-safe)).
+- **Deny the `cron` tool** on agents that strangers can talk to. Otherwise someone in a group chat could ask your agent to schedule things.
+- After removing a suspicious skill, check `openclaw automations list --all` for jobs you didn't create.
 
-  - name: translate
-    action: skill
-    skill: translator
-    params:
-      text: "{{summary}}"
-      target_language: "es"
-    output: translated
+## Further reading
 
-  - name: publish
-    action: skill
-    skill: cms-publisher
-    params:
-      title: "{{input.title}}"
-      body: "{{translated}}"
-      status: "draft"
-```
+- [Connect OpenClaw to Slack](/tutorials/openclaw-slack-bot-setup)
+- [Connect OpenClaw to WhatsApp](/tutorials/openclaw-whatsapp-bot-setup)
+- [Use the OpenClaw HTTP API](/tutorials/openclaw-api-tutorial)
 
-## Conditional Logic
-
-Branch your workflow based on results:
-
-```yaml
-steps:
-  - name: run-tests
-    action: command
-    command: "cd ~/projects/myapp && npm test 2>&1"
-    output: test_result
-
-  - name: check-result
-    action: condition
-    condition: "{{test_result.exit_code}} == 0"
-    on_true:
-      - name: deploy
-        action: command
-        command: "cd ~/projects/myapp && npm run deploy"
-    on_false:
-      - name: notify-failure
-        action: skill
-        skill: slack-notify
-        params:
-          channel: "#alerts"
-          message: "Tests failed. Output: {{test_result}}"
-```
-
-## Error Handling
-
-### Retry Logic
-
-```yaml
-steps:
-  - name: api-call
-    action: command
-    command: "curl -sf https://api.example.com/data"
-    output: data
-    retry:
-      max_attempts: 3
-      delay: 10s
-      backoff: exponential
-```
-
-### Failure Actions
-
-Define what happens when a step fails:
-
-```yaml
-steps:
-  - name: critical-task
-    action: run
-    prompt: "Process the daily batch"
-    on_failure:
-      - name: alert
-        action: skill
-        skill: slack-notify
-        params:
-          channel: "#alerts"
-          message: "Batch processing failed: {{error}}"
-```
-
-### Continue on Failure
-
-Some steps are non-critical:
-
-```yaml
-steps:
-  - name: optional-metrics
-    action: command
-    command: "curl -s https://metrics.example.com/report"
-    continue_on_failure: true
-
-  - name: main-task
-    action: run
-    prompt: "This runs even if metrics collection failed"
-```
-
-## Real-World Workflow Examples
-
-### Morning Dev Briefing
-
-```yaml
-name: morning-briefing
-trigger:
-  schedule:
-    cron: "0 8 * * 1-5"
-
-steps:
-  - name: git-activity
-    action: run
-    prompt: "Summarize git activity across all repos in ~/projects/ from the last 24 hours"
-    output: git_summary
-
-  - name: calendar
-    action: skill
-    skill: google-calendar
-    params:
-      action: "today"
-    output: meetings
-
-  - name: briefing
-    action: run
-    prompt: |
-      Create a morning briefing:
-      Git Activity: {{git_summary}}
-      Today's Meetings: {{meetings}}
-      Keep it concise and actionable.
-    output: briefing
-
-  - name: send
-    action: skill
-    skill: slack-notify
-    params:
-      channel: "#personal"
-      message: "{{briefing}}"
-```
-
-### Automated PR Review
-
-```yaml
-name: pr-review
-trigger:
-  webhook:
-    path: "/hooks/github-pr"
-
-steps:
-  - name: checkout
-    action: command
-    command: "cd ~/projects/myapp && git fetch && git checkout {{webhook.body.pull_request.head.ref}}"
-
-  - name: test
-    action: command
-    command: "cd ~/projects/myapp && npm test"
-    output: tests
-
-  - name: review
-    action: run
-    prompt: |
-      Review the changes in this PR. Focus on:
-      1. Security vulnerabilities
-      2. Performance issues
-      3. Code style consistency
-      Test results: {{tests}}
-    output: review
-
-  - name: comment
-    action: skill
-    skill: github
-    params:
-      action: "comment"
-      repo: "myorg/myapp"
-      pr: "{{webhook.body.pull_request.number}}"
-      body: "{{review}}"
-```
-
-## Managing Workflows
-
-```bash
-# List all workflows
-claw workflow list
-
-# View workflow details
-claw workflow show daily-summary
-
-# View execution history
-claw workflow history daily-summary
-
-# Disable a scheduled workflow
-claw workflow disable daily-summary
-
-# Delete a workflow
-claw workflow delete daily-summary
-```
-
-## Further Reading
-
-- [OpenClaw Automation: Automate Repetitive Tasks](/blog/openclaw-automation-guide) — Practical automation recipes and patterns
-- [OpenClaw MCP Server Guide](/tutorials/openclaw-mcp-server-guide) — Connect workflows to external tools via MCP
-- [OpenClaw Prompt Engineering Tips](/blog/openclaw-prompt-engineering) — Write better prompts for your workflow steps
+Sources: OpenClaw docs on [cron jobs](https://docs.openclaw.ai/automation/cron-jobs), [schedules](https://docs.openclaw.ai/automation/cron-jobs/schedules), [managing jobs](https://docs.openclaw.ai/automation/cron-jobs/managing-jobs) and [automation](https://docs.openclaw.ai/automation).

@@ -1,403 +1,185 @@
 ---
 title: "How to Build Custom OpenClaw Skills: Developer Guide"
-description: "Build custom OpenClaw skills from scratch. Covers skill anatomy, the manifest file, permissions, testing, and publishing to ClawHub for the community."
+description: "Build your own OpenClaw skill from scratch: the SKILL.md format, frontmatter fields, requirements gating, adding scripts, testing locally and publishing to ClawHub."
 date: "2026-02-24"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["skills", "development", "advanced", "clawhub"]
 category: "development"
 faqs:
-  - question: "What programming language are OpenClaw skills written in?"
-    answer: "OpenClaw skills can be written in JavaScript, TypeScript, Python, or any language that produces an executable. Most community skills use TypeScript for type safety and tight integration with the OpenClaw SDK."
+  - question: "What language are OpenClaw skills written in?"
+    answer: "A skill is a SKILL.md file: YAML frontmatter plus Markdown instructions for the agent. You don't need to write code at all. If a skill needs to run something, it can include scripts in any language next to SKILL.md and tell the agent how to run them."
   - question: "How do I test an OpenClaw skill locally?"
-    answer: "Use `claw skill dev --path ./my-skill` to run your skill in development mode. This loads the skill from your local directory with hot-reloading enabled. Use `claw skill test --path ./my-skill` to run the skill's test suite."
+    answer: "Put the skill folder in ~/.openclaw/workspace/skills, run `openclaw skills list` to confirm it loaded, then start a new chat with /new (or run `openclaw gateway restart`) and ask the agent to do the task, for example with `openclaw agent --message \"...\"`."
   - question: "How do I publish a skill to ClawHub?"
-    answer: "First, ensure your skill passes validation with `claw skill validate`. Then run `claw skill publish` from your skill directory. You will need a ClawHub account (free) and must agree to the developer terms. Published skills go through a brief automated security scan before becoming available."
+    answer: "Install the ClawHub CLI with `npm i -g clawhub`, sign in with `clawhub login`, then run `clawhub skill publish ./path/to/skill`. Use `--dry-run` first to check what will be uploaded. Skills published to ClawHub are released under MIT-0."
 ---
 
-## What Are OpenClaw Skills?
+## What a skill is
 
-Skills are packaged capabilities that extend what OpenClaw can do. Each skill provides one or more actions — sending messages, interacting with APIs, processing data, or automating workflows. The OpenClaw ecosystem has over 4,000 published skills, and building your own is straightforward.
+An OpenClaw skill is a folder containing a `SKILL.md` file. The file starts with a short YAML header, followed by Markdown instructions that teach the agent how and when to do something. That's the whole format. There's no SDK and no build step.
 
-## Skill Anatomy
+Skills can also include supporting files, like a script the agent runs or a reference document it reads. But the instructions in `SKILL.md` are what the agent sees and follows.
 
-Every skill is a directory with this structure:
+This guide builds a small skill from scratch, following the [official guide to creating skills](https://docs.openclaw.ai/tools/creating-skills).
 
-```
-my-skill/
-├── manifest.yaml      # Metadata, permissions, configuration
-├── index.ts           # Main entry point
-├── package.json       # Dependencies
-├── README.md          # Documentation
-└── tests/
-    └── index.test.ts  # Tests
-```
+## Step 1: Create the folder
 
-## Development Environment
-
-### Prerequisites
-
-- Node.js 20+ (or Bun 1.1+)
-- OpenClaw installed locally
-- The OpenClaw SDK
-
-### Scaffold a New Skill
+Skills in your workspace's `skills` folder take priority over everything else, so that's the place to develop:
 
 ```bash
-claw skill create my-skill
-cd my-skill
+mkdir -p ~/.openclaw/workspace/skills/site-check
 ```
 
-This generates the boilerplate with all required files.
+## Step 2: Write SKILL.md
 
-### Install the SDK
+We'll make a skill that checks whether a website is up and how long it takes to respond. Create `~/.openclaw/workspace/skills/site-check/SKILL.md`:
+
+```markdown
+---
+name: site-check
+description: Check whether a website is up and report its HTTP status and response time.
+metadata: { "openclaw": { "requires": { "bins": ["curl"] } } }
+---
+
+# Site check
+
+Use this skill when the user asks whether a website is up, down, slow,
+or reachable.
+
+## How to check a site
+
+1. Make sure the URL starts with `https://` or `http://`. If the user gave
+   a bare domain, add `https://`.
+2. Run:
+
+   curl -s -o /dev/null -w "%{http_code} %{time_total}\n" --max-time 10 "<URL>"
+
+3. The output is the HTTP status code and the total time in seconds.
+
+## How to report
+
+- 200–399: say the site is up, with the status code and response time
+  in milliseconds.
+- 400–599: say the site responded with an error, and give the code.
+- `000` or a timeout: say the site could not be reached within 10 seconds.
+
+Only check the URLs the user asked about. Do not follow up with other
+requests to the site.
+```
+
+A few things to notice:
+
+- **`name`** must be lowercase letters, digits and hyphens.
+- **`description`** should be one line, under 160 characters. The agent uses it to decide when the skill is relevant, so describe *when* to use it, not just what it is.
+- **`metadata.openclaw.requires.bins`** tells OpenClaw this skill needs `curl`. If `curl` isn't installed, the skill doesn't load, instead of failing halfway through a task.
+- The body is written for the agent. Be explicit about steps, about how to report results, and about what *not* to do.
+
+## Step 3: Load it and try it
+
+Check that OpenClaw found it:
 
 ```bash
-npm install @openclaw/skill-sdk
+openclaw skills list
+openclaw skills check
 ```
 
-## Creating a Skill from Scratch
+`check` will tell you if a requirement is missing. Then start a fresh session so the agent picks up the new skill. Use `/new` in chat, or restart the Gateway:
 
-Let's build a skill that checks the status of a website and reports uptime.
-
-### Step 1: Define the Manifest
-
-Create `manifest.yaml`:
-
-```yaml
-name: "site-monitor"
-version: "1.0.0"
-description: "Check website status and report uptime"
-author: "yourname"
-license: "MIT"
-
-entry: "index.ts"
-
-skills:
-  - name: "check_site"
-    description: "Check if a website is up and measure response time"
-    parameters:
-      - name: "url"
-        type: "string"
-        description: "The URL to check"
-        required: true
-      - name: "timeout"
-        type: "number"
-        description: "Timeout in milliseconds"
-        required: false
-        default: 5000
-
-permissions:
-  network:
-    - "*.example.com"
-    - "*.yourdomain.com"
-  filesystem: []
-  shell: []
+```bash
+openclaw gateway restart
 ```
 
-### Step 2: Implement the Skill
+And test it:
 
-Create `index.ts`:
+```bash
+openclaw agent --message "Is example.com up?"
+```
 
-```typescript
-import { defineSkill, SkillContext } from "@openclaw/skill-sdk";
+If the agent doesn't use your skill, the description is usually the problem. Make it say plainly what kind of request it's for.
 
-interface CheckSiteParams {
-  url: string;
-  timeout?: number;
-}
+## Frontmatter options
 
-export default defineSkill({
-  name: "site-monitor",
+Beyond `name` and `description`, `SKILL.md` supports a few optional fields:
 
+| Field | What it does |
+|---|---|
+| `user-invocable` | Whether people can call the skill directly as a command (default `true`) |
+| `disable-model-invocation` | Stop the agent from picking the skill by itself (default `false`) |
+| `command-dispatch`, `command-tool`, `command-arg-mode` | Route a slash command straight to a tool |
+| `homepage` | Link to the skill's documentation |
+
+Requirements go under `metadata.openclaw`:
+
+- `requires.bins`: programs that must all be on the `PATH`
+- `requires.anyBins`: at least one of these programs
+- `requires.env`: environment variables that must be set
+- `requires.config`: config values that must be set
+- `os`: limit the skill to certain operating systems
+
+Older skills used a `metadata.clawdbot` block. That's no longer read, so update it to `metadata.openclaw`.
+
+## Adding a script
+
+For anything more involved than one command, put a script next to `SKILL.md` and tell the agent to run it:
+
+```
+site-check/
+├── SKILL.md
+└── check.sh
+```
+
+In `SKILL.md`, refer to it explicitly, for example: "Run the `check.sh` script in this skill's folder with the URL as its argument, and report its output." Keep scripts short and readable. Anyone installing your skill should be able to read every line, and after this year's [ClawHub malware](/blog/clawhub-malicious-skills-2026-how-to-vet), careful users will.
+
+## Skills that need an API key
+
+If your skill calls a service that needs a key, declare it with `requires.env` so the skill only loads when the key is present. Users then supply the key in their config, scoped to your skill:
+
+```json5
+// ~/.openclaw/openclaw.json
+{
   skills: {
-    check_site: async (
-      params: CheckSiteParams,
-      context: SkillContext
-    ) => {
-      const { url, timeout = 5000 } = params;
-      const start = Date.now();
-
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeout);
-
-        const response = await fetch(url, {
-          method: "HEAD",
-          signal: controller.signal,
-        });
-
-        clearTimeout(timeoutId);
-        const duration = Date.now() - start;
-
-        return {
-          status: "up",
-          statusCode: response.status,
-          responseTime: `${duration}ms`,
-          url,
-          checkedAt: new Date().toISOString(),
-        };
-      } catch (error) {
-        const duration = Date.now() - start;
-
-        return {
-          status: "down",
-          error: error instanceof Error ? error.message : "Unknown error",
-          responseTime: `${duration}ms`,
-          url,
-          checkedAt: new Date().toISOString(),
-        };
-      }
+    entries: {
+      "weather-lookup": {
+        env: { WEATHER_API_KEY: "..." },
+      },
     },
   },
-});
-```
-
-### Step 3: Add Tests
-
-Create `tests/index.test.ts`:
-
-```typescript
-import { describe, it, expect } from "vitest";
-import { createTestContext } from "@openclaw/skill-sdk/testing";
-import skill from "../index";
-
-describe("site-monitor", () => {
-  it("should report a site as up", async () => {
-    const context = createTestContext();
-    const result = await skill.skills.check_site(
-      { url: "https://httpbin.org/get" },
-      context
-    );
-
-    expect(result.status).toBe("up");
-    expect(result.statusCode).toBe(200);
-    expect(result.responseTime).toBeDefined();
-  });
-
-  it("should report a site as down for invalid URLs", async () => {
-    const context = createTestContext();
-    const result = await skill.skills.check_site(
-      { url: "https://this-does-not-exist.invalid" },
-      context
-    );
-
-    expect(result.status).toBe("down");
-    expect(result.error).toBeDefined();
-  });
-
-  it("should respect timeout", async () => {
-    const context = createTestContext();
-    const result = await skill.skills.check_site(
-      { url: "https://httpbin.org/delay/10", timeout: 1000 },
-      context
-    );
-
-    expect(result.status).toBe("down");
-  });
-});
-```
-
-Run tests:
-
-```bash
-npm test
-```
-
-## The Manifest File in Detail
-
-The manifest is the most important file in your skill. It tells OpenClaw what your skill does and what it needs access to.
-
-### Required Fields
-
-```yaml
-name: "my-skill"          # Unique name (lowercase, hyphens)
-version: "1.0.0"          # Semver version
-description: "What it does"
-author: "your-username"
-entry: "index.ts"         # Main file
-```
-
-### Skills Definition
-
-Each action your skill provides:
-
-```yaml
-skills:
-  - name: "action_name"
-    description: "What this action does (shown to the AI agent)"
-    parameters:
-      - name: "param1"
-        type: "string"       # string, number, boolean, array, object
-        description: "What this parameter is for"
-        required: true
-      - name: "param2"
-        type: "number"
-        required: false
-        default: 100
-```
-
-### Configuration
-
-For skills that need user-provided settings:
-
-```yaml
-config:
-  - name: "api_key"
-    type: "string"
-    description: "Your service API key"
-    required: true
-    secret: true           # Stored encrypted
-  - name: "region"
-    type: "string"
-    description: "Service region"
-    required: false
-    default: "us-east-1"
-```
-
-Users configure these during installation:
-
-```bash
-claw skill install site-monitor
-# Prompts for api_key and region
-```
-
-## Permissions
-
-Permissions are critical for security. OpenClaw enforces them at runtime — your skill cannot access resources beyond what the manifest declares.
-
-```yaml
-permissions:
-  network:
-    - "api.example.com"          # Specific domain
-    - "*.internal.company.com"   # Wildcard subdomain
-  filesystem:
-    - read: "~/.config/myapp/"   # Read access to a directory
-    - write: "/tmp/my-skill/"    # Write access to a directory
-  shell:
-    - "git status"               # Specific commands allowed
-    - "npm test"
-```
-
-Users see these permissions during installation and must approve them.
-
-## Advanced Skill Features
-
-### Skill Context
-
-The `SkillContext` object provides access to OpenClaw internals:
-
-```typescript
-async (params, context: SkillContext) => {
-  // Access user config
-  const apiKey = context.config.get("api_key");
-
-  // Log messages
-  context.log.info("Processing request");
-
-  // Access OpenClaw settings
-  const model = context.settings.model;
-
-  // Store persistent data
-  await context.storage.set("last_check", Date.now());
-  const lastCheck = await context.storage.get("last_check");
 }
 ```
 
-### Multi-Action Skills
-
-A single skill can provide multiple actions:
-
-```yaml
-skills:
-  - name: "check_site"
-    description: "Check website status"
-  - name: "check_batch"
-    description: "Check multiple websites"
-  - name: "get_history"
-    description: "Get check history for a site"
-```
-
-### Lifecycle Hooks
-
-```typescript
-export default defineSkill({
-  name: "my-skill",
-
-  onInstall: async (context) => {
-    // Run once when the skill is installed
-    await context.storage.set("installed_at", Date.now());
-  },
-
-  onUninstall: async (context) => {
-    // Clean up when the skill is removed
-    await context.storage.clear();
-  },
-
-  skills: { /* ... */ },
-});
-```
-
-## Testing Your Skill
-
-### Development Mode
-
-Run your skill with hot-reloading:
-
-```bash
-claw skill dev --path ./my-skill
-```
-
-Then test it interactively:
-
-```bash
-claw run "Check if example.com is up"
-```
-
-### Validation
-
-Before publishing, validate your skill:
-
-```bash
-claw skill validate --path ./my-skill
-```
-
-This checks:
-- Manifest schema is valid
-- Entry point exists and exports correctly
-- Permissions are declared
-- Tests pass
-- No security red flags (hardcoded secrets, broad permissions)
+Never put a key in `SKILL.md` itself.
 
 ## Publishing to ClawHub
 
-### Create a ClawHub Account
+ClawHub has its own CLI:
 
 ```bash
-claw hub login
+npm i -g clawhub
+clawhub login
+clawhub skill publish ./site-check --dry-run
+clawhub skill publish ./site-check --version 1.0.0
 ```
 
-### Publish
+Run the dry run first to see exactly what will be uploaded. Skills published on ClawHub are released under MIT-0.
+
+Other people can then install it with:
 
 ```bash
-cd my-skill
-claw skill publish
+openclaw skills install @your-handle/site-check
 ```
 
-Your skill goes through an automated security scan. If it passes, it becomes available in the ClawHub directory within a few minutes.
+## A checklist before you publish
 
-### Versioning
+- The description says clearly when to use the skill.
+- Every requirement is declared, so the skill doesn't load half-working.
+- There are no secrets in any file.
+- The skill doesn't ask users to run setup commands or download extra files. Legitimate skills don't need this, and it's the main trick malicious ones use.
+- The skill only contacts the domains it needs, and the README says which ones.
 
-Follow semver for updates:
+## Further reading
 
-```bash
-# Bump version in manifest.yaml, then:
-claw skill publish
-```
+- [How to install and manage OpenClaw skills safely](/tutorials/install-manage-openclaw-skills)
+- [Connect MCP servers to OpenClaw](/tutorials/openclaw-mcp-server-guide), for when you need a real tool rather than instructions
 
-Users with auto-update enabled will receive the new version automatically.
-
-## Further Reading
-
-- [How to Install and Manage OpenClaw Skills Safely](/tutorials/install-manage-openclaw-skills) — Best practices for skill security
-- [OpenClaw MCP Server Guide](/tutorials/openclaw-mcp-server-guide) — Build MCP servers as an alternative to skills
-- [OpenClaw API Tutorial](/tutorials/openclaw-api-tutorial) — Use the API to automate skill management
+Sources: OpenClaw docs on [creating skills](https://docs.openclaw.ai/tools/creating-skills), [skills](https://docs.openclaw.ai/tools/skills) and [publishing to ClawHub](https://docs.openclaw.ai/clawhub/publishing).
