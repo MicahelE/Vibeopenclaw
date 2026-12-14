@@ -1,345 +1,142 @@
 ---
-title: "OpenClaw for Enterprise: Deployment, Security & Scaling Guide"
-description: "Deploy OpenClaw for your team or enterprise. Covers deployment options, security compliance, team management, scaling strategies, and cost analysis."
+title: "OpenClaw for Teams and Companies: What Works, What Doesn't, and How to Deploy It"
+description: "An honest guide to using OpenClaw in a team or company: its one-Gateway-one-trust-boundary model, per-person versus shared deployments, team agents and routing, Slack rollout, security controls and cost tracking."
 date: "2026-02-25"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["enterprise", "security", "scaling", "teams"]
 category: "enterprise"
 faqs:
   - question: "Is OpenClaw suitable for enterprise use?"
-    answer: "Yes. OpenClaw's open-source model means you control your data and infrastructure. With proper configuration — self-hosted deployment, SSO integration, audit logging, and network isolation — it meets enterprise security requirements. Many organizations run OpenClaw for development teams of 10-200+ engineers."
-  - question: "How much does OpenClaw cost for a team?"
-    answer: "OpenClaw itself is free. Costs come from infrastructure ($20-100/month for a shared server) and LLM API usage ($10-50/user/month depending on usage). Total cost for a 10-person team is typically $200-600/month — significantly less than commercial AI agent platforms."
-  - question: "Does OpenClaw support SSO and RBAC?"
-    answer: "Yes. OpenClaw supports SAML and OIDC for single sign-on, integrating with providers like Okta, Azure AD, and Google Workspace. Role-based access control allows you to define admin, developer, and read-only roles with granular permission sets."
+    answer: "With care, and with the right expectations. OpenClaw is a personal agent at heart: its docs describe each Gateway as a single trust boundary, not a multi-tenant system. Companies use it best as one Gateway per person or per trusted team, with strict tool and channel policies."
+  - question: "Does OpenClaw support SSO and role-based access control?"
+    answer: "We found no SSO (SAML/OIDC) or role-based access control in OpenClaw's documentation as of December 2026. Access is controlled by gateway authentication (token or password), per-channel DM and group policies, and per-agent tool allow/deny lists."
+  - question: "Is OpenClaw SOC 2 or HIPAA compliant?"
+    answer: "OpenClaw is open-source software you run yourself, so certifications like SOC 2 apply to how your organisation operates it, not to OpenClaw. Treat compliance as your responsibility: where it runs, which model providers see the data, and how credentials and logs are protected."
+  - question: "Can several people share one OpenClaw?"
+    answer: "People who trust each other can, using separate agents and per-person sessions. For people who shouldn't be able to affect each other's data or actions, the docs recommend separate Gateways."
 ---
 
-## Why Enterprise Teams Choose OpenClaw
+## Start with the trust model
 
-Enterprise teams adopt OpenClaw for the same reasons individuals love it — powerful AI automation — but with additional requirements around security, compliance, and scale.
+OpenClaw was built as a **personal** agent, and its security model reflects that. The docs say it directly: one Gateway is **one trust boundary**. Everyone who can instruct a Gateway's agents is effectively trusted with everything those agents can reach. It is not a hostile multi-tenant system, and the docs recommend separate Gateways for users who don't trust each other.
 
-Key enterprise advantages:
+That one fact shapes every deployment decision below. Teams run into trouble when they treat OpenClaw like a SaaS product with user accounts and permissions. It works well when they treat it as **many personal agents**, plus a few carefully limited shared ones.
 
-- **Data sovereignty** — Self-host on your infrastructure, keeping data in your control
-- **No vendor lock-in** — Open-source with support for multiple LLM providers
-- **Cost efficiency** — Pay only for infrastructure and API usage, no per-seat licensing
-- **Customizability** — Build custom skills and integrations for your specific workflows
-- **Transparency** — Full source code visibility for security audits
+## What OpenClaw does and doesn't offer teams
 
-## Deployment Options
+**What it has (documented):**
 
-### Option 1: Shared Self-Hosted Instance
+- **Multiple agents per Gateway**, each with its own workspace, model and tools (`openclaw agents add`).
+- **Routing** of channels, accounts and even specific chats to specific agents via `bindings`.
+- **A team preset**, `openclaw agents team create`, that sets up a coordinator, researcher, writer and reviewer working together.
+- **Per-channel access policies**: pairing, allowlists and group policies for Slack, Teams, Google Chat, WhatsApp and others.
+- **Per-agent tool allow/deny lists** and the **sandbox**.
+- **Slack Enterprise Grid** support, with its own docs page.
 
-Best for teams of 5-50. A single OpenClaw instance serves the entire team:
+**What we couldn't find in the docs (December 2026):**
 
-```yaml
-# docker-compose.yml for team deployment
-version: "3.8"
+- Single sign-on (SAML or OIDC) for the dashboard.
+- Role-based access control or user roles.
+- Central admin for a fleet of Gateways.
+- Compliance certifications. As self-hosted software, those would apply to your operation of it anyway.
 
-services:
-  openclaw:
-    image: ghcr.io/openclaw/openclaw:latest
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:3000:3000"
-    environment:
-      - OPENCLAW_AUTH_ENABLED=true
-      - OPENCLAW_AUTH_PROVIDER=oidc
-      - OPENCLAW_OIDC_ISSUER=${OIDC_ISSUER}
-      - OPENCLAW_OIDC_CLIENT_ID=${OIDC_CLIENT_ID}
-      - OPENCLAW_OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET}
-      - OPENCLAW_API_KEY=${OPENCLAW_API_KEY}
-      - OPENCLAW_TEAM_MODE=true
-    volumes:
-      - ./config:/home/openclaw/.config/openclaw
-      - ./data:/home/openclaw/.local/share/openclaw
-```
+If any of these are hard requirements, OpenClaw isn't a drop-in fit today.
 
-### Option 2: Per-User Instances
+## Deployment patterns
 
-Best for security-sensitive environments. Each developer gets their own isolated instance:
+### Pattern 1: One Gateway per person (recommended)
 
-```yaml
-# Template per-user instance
-services:
-  openclaw-${USER}:
-    image: ghcr.io/openclaw/openclaw:latest
-    restart: unless-stopped
-    environment:
-      - OPENCLAW_USER=${USER}
-      - OPENCLAW_API_KEY=${USER_API_KEY}
-    volumes:
-      - ./${USER}/config:/home/openclaw/.config/openclaw
-      - ./${USER}/data:/home/openclaw/.local/share/openclaw
-    networks:
-      - internal
-```
+Each person runs their own OpenClaw on their laptop or a small server, connected to their own accounts. This matches the trust model exactly. Nobody's agent can see another person's data, and a compromised agent only affects one person.
 
-### Option 3: Kubernetes Deployment
+The company's job is to standardise: an approved model provider, a baseline config (sandbox on, sensible tool denials), a list of approved skills, and guidance on what not to connect.
 
-For large organizations with existing Kubernetes infrastructure:
+### Pattern 2: A shared team agent with limited powers
 
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: openclaw
-spec:
-  replicas: 3
-  selector:
-    matchLabels:
-      app: openclaw
-  template:
-    metadata:
-      labels:
-        app: openclaw
-    spec:
-      containers:
-        - name: openclaw
-          image: ghcr.io/openclaw/openclaw:latest
-          ports:
-            - containerPort: 3000
-          env:
-            - name: OPENCLAW_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: openclaw-secrets
-                  key: api-key
-          resources:
-            requests:
-              memory: "2Gi"
-              cpu: "500m"
-            limits:
-              memory: "4Gi"
-              cpu: "2"
-```
+For a team-facing assistant, such as a Slack bot that answers questions about internal docs, run a **separate** Gateway or agent dedicated to that job:
 
-## Security and Compliance
+- Give it **only** the tools and skills it needs. Usually that's read-only access to docs, with no shell and no personal accounts.
+- Turn on the **sandbox**, with `workspaceAccess` set to `none` or `ro`.
+- Deny `gateway`, `cron`, `sessions_spawn` and `sessions_send`, as the docs suggest for untrusted surfaces.
+- Set `session.dmScope` to `per-channel-peer` so colleagues' conversations stay separate.
+- Restrict channels with `groupPolicy: "allowlist"`.
 
-### Authentication and Authorization
+Never route a shared channel to someone's personal agent.
 
-Enable SSO with your identity provider:
+### Pattern 3: Separate Gateways per team
 
-```yaml
-# config.yaml
-auth:
-  enabled: true
-  provider: oidc
-  oidc:
-    issuer: "https://your-idp.okta.com"
-    client_id: "your-client-id"
-    client_secret: "your-client-secret"
-    scopes: ["openid", "profile", "email"]
+Where teams need different access (engineering versus finance, say), run separate Gateways, ideally on separate machines or at least separate OS users, rather than one Gateway with many agents. That keeps the trust boundaries where the docs say they are.
 
-  roles:
-    admin:
-      permissions: ["*"]
-    developer:
-      permissions: ["tasks.create", "tasks.read", "skills.use", "config.read"]
-    viewer:
-      permissions: ["tasks.read", "config.read"]
-```
+## Routing with agents and bindings
 
-### Audit Logging
-
-Every action in OpenClaw can be logged for compliance:
-
-```yaml
-# config.yaml
-audit:
-  enabled: true
-  log_file: /var/log/openclaw/audit.log
-  events:
-    - task.created
-    - task.completed
-    - skill.installed
-    - config.changed
-    - auth.login
-    - auth.failed
-  format: json
-```
-
-Audit logs integrate with SIEM systems (Splunk, Elastic, Datadog) via standard log forwarding.
-
-### Network Security
-
-Isolate OpenClaw from production systems:
-
-- Run in a dedicated network segment or VLAN
-- Use firewall rules to restrict outbound connections
-- Route LLM API calls through a proxy for monitoring
-- Block access to production databases from the OpenClaw network
-
-```yaml
-# Docker network isolation
-networks:
-  openclaw-net:
-    driver: bridge
-    internal: false
-  production:
-    external: true
-    # OpenClaw containers are NOT connected to this network
-```
-
-### Data Protection
-
-- All data stays on your infrastructure
-- API keys are encrypted at rest
-- Conversation history is stored locally and can be auto-purged
-- No telemetry is sent when `OPENCLAW_DISABLE_TELEMETRY=true`
-
-### Compliance Considerations
-
-| Framework | OpenClaw Support |
-|-----------|-----------------|
-| SOC 2 | Self-hosted meets data residency requirements; audit logging supports controls |
-| GDPR | Data stays on your infrastructure; configure auto-deletion of conversation history |
-| HIPAA | Use per-user instances with encrypted volumes; restrict LLM providers to HIPAA-compliant options |
-| ISO 27001 | Audit logging, RBAC, and network isolation support certification requirements |
-
-## Team Management
-
-### Onboarding New Team Members
-
-Create a standardized setup script:
+Within one Gateway, you can direct traffic to different agents:
 
 ```bash
-#!/bin/bash
-# onboard-user.sh
-USER_EMAIL=$1
-
-# Create user in OpenClaw
-claw admin user create --email "$USER_EMAIL" --role developer
-
-# Set up their workspace
-claw admin workspace create --user "$USER_EMAIL" \
-  --template "standard-dev"
-
-echo "User $USER_EMAIL onboarded. They can log in via SSO."
+openclaw agents add support --workspace ~/agents/support
+openclaw agents list --bindings
 ```
 
-### Shared Skills and Configuration
-
-Maintain a team skill registry:
-
-```yaml
-# team-skills.yaml
-required_skills:
-  - name: git-helper
-    version: ">=2.0.0"
-  - name: jira-integration
-    version: "latest"
-  - name: code-reviewer
-    version: ">=1.5.0"
-
-team_config:
-  model:
-    provider: anthropic
-    default_model: claude-sonnet-4-20250514
-  permissions:
-    file_access: ["~/projects/**"]
-    network_access: ["github.com", "jira.company.com"]
+```json5
+// ~/.openclaw/openclaw.json
+{
+  bindings: [
+    { agentId: "support", match: { channel: "slack" } },
+  ],
+}
 ```
 
-Deploy team configuration:
+Bindings can match on channel, account and peer. Within a tier, the first matching binding in config order wins. Agents can message each other by default. Restrict that with `tools.agentToAgent.allow`, or turn it off with `tools.agentToAgent.enabled: false`. The [multi-agent docs](https://docs.openclaw.ai/concepts/multi-agent) cover the details.
 
-```bash
-claw admin config push --file team-skills.yaml --target all-users
-```
+## Rolling out in Slack
 
-### Usage Monitoring
+Our [Slack setup guide](/tutorials/openclaw-slack-bot-setup) covers the app, tokens and policies. For a company rollout specifically:
 
-Track team usage and costs:
+- Use **Socket Mode** (the default), so the Gateway needs no public URL.
+- Start with the **minimal scopes**, and add more only when a feature needs them.
+- Keep DMs on **pairing** or an **allowlist** at first.
+- If you're on Enterprise Grid, read OpenClaw's Enterprise Grid page before installing.
 
-```bash
-# View usage by user
-claw admin usage --period 30d --group-by user
+## Security baseline for company machines
 
-# View usage by skill
-claw admin usage --period 30d --group-by skill
+Whatever the pattern, we'd make these the defaults:
 
-# Export for billing
-claw admin usage --period 30d --format csv > usage-report.csv
-```
+1. **Gateway on loopback with a token.** Remote access only through SSH or a tailnet.
+2. **Sandbox on** (`agents.defaults.sandbox.mode: "non-main"` or `"all"`).
+3. **Approved skills only.** Third-party skills are the main way OpenClaw installs were compromised in 2026 ([details](/blog/clawhub-malicious-skills-2026-how-to-vet)).
+4. **Secrets out of plain config.** Use environment variables or SecretRefs, and scope skill keys with `skills.entries.<name>.env`.
+5. **Regular audits.** Run `openclaw security audit` and `openclaw secrets audit`, and update promptly. Several 2026 releases were security remediations.
 
-## Scaling Strategies
+## Data and compliance
 
-### Horizontal Scaling
+Because you run OpenClaw yourself, the compliance questions are about **your** deployment:
 
-For teams over 50 users, run multiple OpenClaw instances behind a load balancer:
+- **Model providers.** Prompts and everything the agent reads go to whichever provider you configure. Your provider's data-processing terms matter more than anything in OpenClaw.
+- **Where state lives.** Config, credentials, sessions and transcripts live under `~/.openclaw` on each machine. Encrypt disks and control backups accordingly.
+- **Retention.** Decide how long sessions and transcripts should be kept, and enforce it on the machines that hold them.
 
-```yaml
-services:
-  openclaw-1:
-    image: ghcr.io/openclaw/openclaw:latest
-    # ... config
+## Tracking cost
 
-  openclaw-2:
-    image: ghcr.io/openclaw/openclaw:latest
-    # ... config
+Model usage is the main cost. OpenClaw itself is free. To keep an eye on it:
 
-  haproxy:
-    image: haproxy:latest
-    ports:
-      - "443:443"
-    volumes:
-      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg
-```
+- `openclaw status --usage` shows provider quotas.
+- Choose the model per agent. A shared docs-answering agent rarely needs your most expensive model.
+- Set fallbacks (`agents.defaults.model.fallbacks`) so an outage or quota limit doesn't stop everything.
 
-### LLM Provider Management
+We haven't included cost estimates here. Usage varies too much by team, model and task for a general figure to mean anything. Run a pilot with a few people for a month and measure.
 
-Spread API usage across providers to avoid rate limits and optimize costs:
+## A sensible pilot
 
-```yaml
-# config.yaml
-model:
-  providers:
-    - name: anthropic
-      api_key: "${ANTHROPIC_KEY}"
-      weight: 60  # 60% of requests
-    - name: openai
-      api_key: "${OPENAI_KEY}"
-      weight: 30  # 30% of requests
-    - name: ollama
-      url: "http://ollama:11434"
-      weight: 10  # 10% for local, non-sensitive tasks
-```
+1. Pick 3–5 volunteers and run **Pattern 1** (one Gateway each) with the security baseline.
+2. Agree an approved-skills list and an approved model provider.
+3. After a month, look at what people actually used it for, and what it cost.
+4. Only then consider a **shared agent** (Pattern 2), for one specific, low-risk job.
 
-### Caching
+If you want help with a pilot, [get in touch](/contact).
 
-Enable response caching for common queries:
+## Further reading
 
-```yaml
-# config.yaml
-cache:
-  enabled: true
-  backend: redis
-  redis_url: "redis://redis:6379"
-  ttl: 3600
-  max_size: "1GB"
-```
+- [Is OpenClaw safe?](/blog/is-openclaw-safe)
+- [Self-host OpenClaw securely](/tutorials/openclaw-self-hosting-guide)
+- [Set up OpenClaw in Slack](/tutorials/openclaw-slack-bot-setup)
 
-## Cost Analysis
-
-| Component | 10-Person Team | 50-Person Team | 100-Person Team |
-|-----------|---------------|----------------|-----------------|
-| Infrastructure | $20-50/mo | $100-300/mo | $300-800/mo |
-| LLM API (avg) | $200-500/mo | $1,000-2,500/mo | $2,000-5,000/mo |
-| **Total** | **$220-550/mo** | **$1,100-2,800/mo** | **$2,300-5,800/mo** |
-| Per user | $22-55/mo | $22-56/mo | $23-58/mo |
-
-Compare this to commercial alternatives that charge $30-100+ per user per month with less flexibility.
-
-## Getting Started
-
-1. Follow our [self-hosting guide](/tutorials/openclaw-self-hosting-guide) for initial deployment
-2. Configure SSO with your identity provider
-3. Set up audit logging and monitoring
-4. Deploy team skills and configuration
-5. Onboard your first users
-
-## Further Reading
-
-- [Self-Hosting OpenClaw: Docker Compose + Security Hardening](/tutorials/openclaw-self-hosting-guide) — Detailed deployment and hardening walkthrough
-- [Is OpenClaw Safe? A Complete Security Guide](/blog/is-openclaw-safe) — Understanding the security model
-- [OpenClaw API Tutorial](/tutorials/openclaw-api-tutorial) — Build custom integrations for your team's workflows
+Sources: OpenClaw docs on [security](https://docs.openclaw.ai/gateway/security), [multi-agent routing](https://docs.openclaw.ai/concepts/multi-agent), [access control](https://docs.openclaw.ai/gateway/security/access-control), [tool permissions](https://docs.openclaw.ai/gateway/security/tool-permissions) and [Slack](https://docs.openclaw.ai/channels/slack).

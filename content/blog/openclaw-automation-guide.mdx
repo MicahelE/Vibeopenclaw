@@ -1,307 +1,142 @@
 ---
 title: "OpenClaw Automation: Automate Repetitive Tasks with AI"
-description: "Automate repetitive tasks with OpenClaw. Practical recipes for file management, communication, development workflows, and scheduling with your AI agent."
+description: "Practical OpenClaw automation recipes for files, messages, development and reports: how to run a task once, put it on a schedule with automations, and keep unattended jobs safe."
 date: "2026-02-21"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["automation", "productivity", "workflows", "recipes"]
 category: "automation"
 faqs:
   - question: "What can I automate with OpenClaw?"
-    answer: "Almost any repetitive computer task: file organization, email triage, code review, test runs, deployments, data processing, report generation, and more. If you can describe the task in words, OpenClaw can likely automate it."
-  - question: "Do I need to know how to code to automate with OpenClaw?"
-    answer: "No. OpenClaw accepts natural language instructions. You can automate tasks by describing what you want in plain English. For more advanced automations with scheduling and error handling, basic familiarity with YAML and the command line is helpful."
-  - question: "How do I schedule automated tasks in OpenClaw?"
-    answer: "Use `claw schedule` to run tasks on a cron schedule. For example, `claw schedule 'Summarize my inbox' --cron '0 8 * * *'` runs a daily inbox summary at 8 AM. You can also use OpenClaw workflows for multi-step scheduled automations."
+    answer: "Anything you could ask the agent to do in chat, using the tools and skills it has: summarizing files or repositories, triaging messages, checking websites, drafting reports. Automations put those requests on a schedule and deliver the results to a chat channel or a webhook."
+  - question: "Do I need to code to automate with OpenClaw?"
+    answer: "No. A scheduled job is a plain-language prompt plus a schedule. You create it with one command, `openclaw automations create`, or from the dashboard."
+  - question: "How do I schedule a task in OpenClaw?"
+    answer: "Run `openclaw automations create \"0 8 * * *\" \"Summarize my inbox.\" --name \"Inbox summary\" --session isolated`. Add `--announce --channel <channel> --to <target>` to have the result sent to Slack, Telegram, WhatsApp or another connected channel."
 ---
 
-## What Can You Automate?
+## The idea
 
-OpenClaw turns repetitive tasks into one-line commands. Instead of manually performing the same steps every day, describe the task once and let your AI agent handle it.
+Most automation tools make you describe *steps*. With OpenClaw you describe the *outcome* ("tell me which of these sites are down", "draft release notes from this week's commits") and the agent works out the steps with whatever tools and skills it has.
 
-Common automation categories:
+You use that in two ways:
 
-- **File management** — organizing, renaming, converting, cleaning up
-- **Communication** — email summaries, Slack notifications, message drafting
-- **Development** — code review, testing, deployments, dependency updates
-- **Data processing** — report generation, data transformation, analysis
-- **System maintenance** — backups, monitoring, cleanup
+1. **Once, on demand.** Ask in the dashboard or a chat app, or from the terminal:
 
-## Getting Started with Automation
+   ```bash
+   openclaw agent --message "Find PDFs in ~/Downloads older than 30 days and list them."
+   ```
 
-The simplest automation is a direct command:
+2. **On a schedule.** Turn the same request into an automation:
 
-```bash
-claw run "Find all PNG files larger than 5MB in ~/Downloads and compress them to 80% quality"
-```
+   ```bash
+   openclaw automations create "0 9 * * 1" \
+     "Find PDFs in ~/Downloads older than 30 days and list them. If there are none, say so in one line." \
+     --name "Weekly downloads check" \
+     --session isolated \
+     --announce --channel telegram --to "-1001234567890"
+   ```
 
-OpenClaw figures out the steps: find the files, select a compression tool, process each file, and report the results.
+The mechanics (schedule formats, delivery, managing jobs) are in our [automation tutorial](/tutorials/openclaw-workflow-automation). This post is about *what* to automate, and how to word it so it works unattended.
 
-For tasks you repeat, save them as aliases:
+Each recipe below is a prompt. Run it once with `openclaw agent --message` first, check the result, and only then schedule it.
 
-```bash
-claw alias create compress-images \
-  "Find all PNG files larger than 5MB in ~/Downloads and compress them to 80% quality"
-```
+## Files
 
-Now run it anytime:
+**Tidy a downloads folder (report first, act second).**
 
-```bash
-claw compress-images
-```
+> List files in ~/Downloads older than 60 days, grouped by type, with total size. Don't move or delete anything.
 
-## File Management Automation
+Once you trust the list, a second job can move files, but keep deletion manual. Agents make mistakes, and a list costs nothing to review.
 
-### Organize Downloads
+**Find duplicates.**
 
-```bash
-claw run "Sort files in ~/Downloads into folders by type:
-- Images → ~/Downloads/Images
-- PDFs → ~/Downloads/Documents
-- Videos → ~/Downloads/Videos
-- Code files → ~/Downloads/Code
-- Everything else → ~/Downloads/Other
-Move files, don't copy them. Skip anything modified in the last hour."
-```
+> Find files in ~/Documents with identical content. List each group with paths and sizes. Don't change anything.
 
-### Clean Up Old Files
+**Convert a batch.**
 
-```bash
-claw run "Find files in ~/Downloads older than 30 days.
-List them with sizes. Delete only files over 100MB after showing me the list."
-```
+> Convert every .heic file in ~/Pictures/import to .jpg in the same folder. Keep the originals. Report how many you converted.
 
-### Batch Rename
+This needs a tool that can do the conversion on your machine. The agent will tell you if it doesn't have one.
 
-```bash
-claw run "Rename all files in ~/project/assets/ to lowercase
-with hyphens instead of spaces. Example: 'My Image.PNG' → 'my-image.png'"
-```
+## Messages and meetings
 
-### Convert File Formats
+These depend on which channels and skills you've connected.
 
-```bash
-claw run "Convert all .docx files in ~/reports/ to PDF using pandoc.
-Keep the originals. Put PDFs in ~/reports/pdf/"
-```
+**Morning digest** (schedule for weekdays at 8:00):
 
-## Communication Automation
+> Summarize unread messages from the last 24 hours. Group by sender. Put anything that asks me a direct question at the top. Keep it under 15 lines.
 
-### Daily Email Digest
+**Meeting prep** (run on demand before a call):
 
-Create a scheduled summary of important emails:
+> I'm meeting Acme at 3pm about the renewal. Pull together what we discussed in the last month from my notes and messages, open questions, and anything I promised them.
 
-```bash
-claw schedule "Check my Gmail for unread emails from the last 12 hours.
-Summarize the 5 most important ones with sender, subject, and a one-line summary.
-Post the digest to my #personal Slack channel." \
-  --cron "0 8 * * *"
-```
+**Draft, don't send.** For replies, ask for drafts:
 
-### Meeting Prep
+> Draft replies to the three oldest unanswered support emails. Save them as drafts. Do not send anything.
 
-Before your morning meetings:
+Sending on your behalf is the riskiest thing an agent does. Keep a human in that loop until you're very sure.
+
+## Development
+
+**Daily commit summary** (weekdays):
+
+> Summarize commits from the last 24 hours in ~/code/app. Flag anything touching auth, payments or migrations. If there were no commits, reply "No commits."
+
+**Dependency check** (weekly):
+
+> In ~/code/app, list outdated dependencies with current and latest versions. Mark major-version jumps separately. Don't update anything.
+
+**Release notes draft** (on demand):
+
+> Draft release notes from commits since the last tag in ~/code/app. Group into Features, Fixes and Internal. Skip merge commits.
+
+**Test run with a summary** (on demand or nightly):
+
+> Run the test suite in ~/code/app. If anything fails, list the failing tests and the first error line for each. If all pass, reply with the count.
+
+## Monitoring and reports
+
+**Site check** (every 30 minutes, only reporting problems):
 
 ```bash
-claw run "Prepare for my 10 AM standup:
-1. List my git commits from yesterday
-2. Check my open PRs and their review status
-3. List any JIRA tickets assigned to me that are in progress
-Format as bullet points I can read in 30 seconds."
+openclaw automations add --name "Site check" --every 30m --session isolated \
+  --message "Check https://example.com and https://example.com/login return 200. Only report failures, with the status code." \
+  --announce --channel slack --to "channel:C1234567890"
 ```
 
-### Draft Responses
+**Log scan** (daily):
 
-```bash
-claw run "Draft a response to the email from Sarah about the Q1 report.
-Acknowledge her concerns about the timeline, confirm we'll hit the
-March 15 deadline, and ask about the budget allocation.
-Professional but friendly tone. Keep it under 150 words."
-```
+> Look at the last 24 hours of /var/log/myapp/error.log. Group errors by message, with counts. Show the top 5.
 
-## Development Workflow Automation
+**Weekly report from a spreadsheet export:**
 
-### Automated Code Review
+> Read ~/reports/sales-latest.csv. Compare this week with last week by region. Write five bullet points and note anything that changed by more than 20%.
 
-```bash
-claw run "Review the changes in my current git branch compared to main.
-Focus on:
-- Security vulnerabilities
-- Performance issues
-- Missing error handling
-- Code style consistency
-Provide specific line references and suggested fixes."
-```
+## Writing prompts that survive being unattended
 
-### Dependency Updates
+Scheduled prompts run with nobody to answer follow-up questions. The ones that work share a few habits:
 
-```bash
-claw run "Check for outdated npm dependencies in ~/projects/myapp.
-List each outdated package with current and latest versions.
-For major version bumps, note any breaking changes from the changelog.
-Update only minor and patch versions, then run tests."
-```
+- **Exact locations.** Paths, URLs, repo names. Never "my project".
+- **A "nothing to report" answer.** "If there are none, reply 'Nothing to report'" keeps channels quiet.
+- **A fixed shape.** "Under 10 lines", "grouped by X", "top 5". The same shape every day is easier to skim.
+- **An explicit limit on actions.** "Don't delete", "draft only", "don't change anything". Say it, even when it seems obvious.
+- **One job, one task.** Small jobs are easier to debug and to turn off.
 
-### Test Coverage Report
+## Keeping unattended jobs safe
 
-```bash
-claw run "Run the test suite for ~/projects/myapp.
-Generate a coverage report. Identify the 5 files with the lowest
-coverage and suggest specific test cases that would improve coverage."
-```
+An automation acts with your agent's full access, with no one watching. Before you schedule anything that touches files, accounts or messages:
 
-### PR Description Generator
+- **Run it by hand first.** `openclaw automations run <jobId> --wait` triggers a job immediately so you can check the output.
+- **Use isolated sessions** (`--session isolated`) so jobs don't pollute your main conversation.
+- **Turn on the sandbox** for agents that run unattended work. See [Is OpenClaw safe?](/blog/is-openclaw-safe)
+- **Review your jobs now and then.** `openclaw automations list --all` shows everything, including jobs you may have forgotten. Remove what you don't use.
+- **If your machine sleeps,** consider `cron.skipMissedJobs: true` so you don't get a backlog of runs when it wakes.
 
-```bash
-claw run "Generate a PR description for my current branch.
-Include: summary of changes, list of files modified, testing done,
-and any breaking changes. Format in markdown."
-```
+## Further reading
 
-### Changelog Generation
+- [OpenClaw workflow automation tutorial](/tutorials/openclaw-workflow-automation)
+- [Prompt engineering for OpenClaw](/blog/openclaw-prompt-engineering)
+- [Connect OpenClaw to Slack](/tutorials/openclaw-slack-bot-setup)
 
-```bash
-claw run "Generate a changelog for all commits since the last tag (v2.3.0).
-Group by: Features, Bug Fixes, Performance, Documentation.
-Use conventional commit messages to categorize. Output in CHANGELOG.md format."
-```
-
-## Data Processing Automation
-
-### CSV Analysis
-
-```bash
-claw run "Analyze sales-data.csv in ~/reports.
-Calculate: total revenue, average order value, top 5 products by revenue,
-month-over-month growth rate. Create a summary report."
-```
-
-### Log Analysis
-
-```bash
-claw run "Parse the Nginx access logs at /var/log/nginx/access.log
-from the last 24 hours. Report: total requests, unique IPs,
-top 10 requested URLs, any 5xx errors with details, and
-average response time."
-```
-
-### Report Generation
-
-```bash
-claw schedule "Generate a weekly project report:
-1. Git activity (commits, PRs merged, branches)
-2. Issue tracker stats (opened, closed, in progress)
-3. Deployment history
-4. Test suite health
-Save to ~/reports/weekly/week-$(date +%U).md" \
-  --cron "0 17 * * 5"
-```
-
-## Scheduling Tasks
-
-### One-Time Scheduled Tasks
-
-```bash
-# Run once at a specific time
-claw schedule "Send the deployment notification to #ops" --at "2026-03-01 14:00"
-```
-
-### Recurring Schedules
-
-```bash
-# Every weekday at 9 AM
-claw schedule "morning-briefing" --cron "0 9 * * 1-5"
-
-# Every hour during business hours
-claw schedule "health-check" --cron "0 9-17 * * 1-5"
-
-# First Monday of each month
-claw schedule "monthly-report" --cron "0 9 1-7 * 1"
-```
-
-### Managing Schedules
-
-```bash
-# List all scheduled tasks
-claw schedule list
-
-# View schedule details
-claw schedule show morning-briefing
-
-# Pause a schedule
-claw schedule pause morning-briefing
-
-# Resume a schedule
-claw schedule resume morning-briefing
-
-# Delete a schedule
-claw schedule delete morning-briefing
-```
-
-## Building Automation Chains
-
-For complex automations, chain multiple tasks:
-
-```bash
-claw run "Do the following in order:
-1. Pull the latest code in ~/projects/myapp
-2. Run the full test suite
-3. If tests pass, build the production bundle
-4. If build succeeds, deploy to staging
-5. Run smoke tests against staging
-6. Report results to #deployments on Slack
-
-If any step fails, stop and report the failure with details."
-```
-
-For reusable chains, create a [workflow](/tutorials/openclaw-workflow-automation) instead.
-
-## Best Practices
-
-### Be Specific
-
-Vague instructions produce inconsistent results. Instead of "clean up my files," specify what files, what "clean up" means, and what to do with them.
-
-### Start Small
-
-Test automations with dry runs before letting them modify files or send messages:
-
-```bash
-claw run "List all files you WOULD delete in ~/Downloads older than 30 days.
-Don't actually delete anything yet — just show me the list."
-```
-
-### Add Safety Guards
-
-For destructive operations, build in confirmations:
-
-```bash
-claw run "Find duplicate files in ~/photos. Show me the list grouped by content.
-For each group, keep the one with the earliest creation date and
-list the others you'd delete. Wait for my approval before deleting."
-```
-
-### Log Everything
-
-Enable logging for automated tasks:
-
-```bash
-claw run --log ~/logs/automation.log "Process the daily batch"
-```
-
-### Test Schedules First
-
-Run any scheduled task manually before setting the cron:
-
-```bash
-# Test it first
-claw run "Generate the weekly report"
-
-# Then schedule it
-claw schedule "Generate the weekly report" --cron "0 17 * * 5"
-```
-
-## Further Reading
-
-- [OpenClaw Workflow Automation](/tutorials/openclaw-workflow-automation) — Build complex multi-step automations with YAML workflows
-- [OpenClaw Prompt Engineering Tips](/blog/openclaw-prompt-engineering) — Write better prompts for more reliable automations
-- [Best OpenClaw Skills in 2026](/blog/best-openclaw-skills-2026) — Find skills that supercharge your automations
+Source: [OpenClaw automation docs](https://docs.openclaw.ai/automation/cron-jobs).

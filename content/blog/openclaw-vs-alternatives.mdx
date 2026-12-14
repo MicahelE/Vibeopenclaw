@@ -1,98 +1,115 @@
 ---
-title: "OpenClaw vs ZeroClaw vs NanoClaw: AI Agent Frameworks Compared (2026)"
-description: "A detailed comparison of OpenClaw against its main competitors — ZeroClaw, NanoClaw, AgentForge, and AutoPilot. Covers features, performance, security, and ecosystem."
+title: "OpenClaw vs NanoClaw, ZeroClaw, Hermes Agent, Nanobot and PicoClaw (2026)"
+description: "How OpenClaw compares with the main open-source personal agents in late 2026: NanoClaw, ZeroClaw, Hermes Agent, Nanobot and PicoClaw. Language, security model, footprint, channels and maturity, from each project's own README."
 date: "2026-02-12"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["comparison", "alternatives", "analysis"]
 category: "ecosystem"
 faqs:
-  - question: "What is the difference between OpenClaw and ZeroClaw?"
-    answer: "OpenClaw has a much larger ecosystem (4,000+ skills vs 500) and more active community (191K GitHub stars vs 42K). ZeroClaw is lighter weight, using roughly half the RAM, and has a curated plugin marketplace with mandatory code review. OpenClaw offers more flexibility while ZeroClaw prioritizes simplicity."
-  - question: "Which AI agent framework is best in 2026?"
-    answer: "For most users, OpenClaw is the best choice due to its massive ecosystem, flexibility, and active community. ZeroClaw suits users with limited hardware. NanoClaw is ideal for IoT and edge devices. AgentForge works well for non-technical users who prefer visual configuration."
+  - question: "What are the main alternatives to OpenClaw?"
+    answer: "The most widely used open-source alternatives in late 2026 are Hermes Agent (Nous Research), Nanobot (HKUDS), ZeroClaw (Rust), NanoClaw (container-isolated) and PicoClaw (Go, for very small hardware). All are MIT-licensed or dual-licensed, and none is a fork of OpenClaw."
+  - question: "What's the difference between OpenClaw and NanoClaw?"
+    answer: "NanoClaw aims to be small enough to understand, and runs each agent in its own Linux container that can only see what's explicitly mounted. OpenClaw is much larger and more featureful, and runs tools on the host for the main session unless you turn on its sandbox."
   - question: "Is ZeroClaw better than OpenClaw?"
-    answer: "ZeroClaw is better for specific use cases — it uses less RAM, has faster cold starts, and a more curated plugin marketplace. However, OpenClaw's 4,000+ skill ecosystem, larger community, and advanced features like workflow chaining make it the better choice for most users."
-  - question: "What are the alternatives to OpenClaw?"
-    answer: "The main OpenClaw alternatives are ZeroClaw (lightweight, curated), NanoClaw (IoT/edge focused), AgentForge (visual builder, partially proprietary), and AutoPilot (commercial, enterprise-focused). Each targets different use cases and user profiles."
+    answer: "It's different. ZeroClaw is a single Rust binary whose default autonomy is 'supervised' (medium-risk actions need approval, high-risk ones are blocked), with OS-level sandboxing and hardware support down to microcontrollers. OpenClaw has a bigger ecosystem, native apps and more channels."
+  - question: "Can I move from OpenClaw to Hermes Agent?"
+    answer: "Hermes Agent includes an importer, `hermes import-agent openclaw`, that reads from ~/.openclaw."
 ---
 
-## The AI Agent Landscape in 2026
+OpenClaw is the biggest open-source personal agent by a wide margin: its GitHub repository showed about 396,000 stars when we checked on 14 December 2026. But it isn't the only option, and its size is exactly why several alternatives exist. Some aim to be smaller, some safer by default, some to run on tiny hardware.
 
-The local AI agent space has exploded. While OpenClaw dominates with 191K+ GitHub stars, several alternatives have emerged. Each takes a different approach to autonomous AI task execution.
+Below is how the main ones compare. Everything here comes from each project's own README, read on 14 December 2026. Where a project makes claims about OpenClaw, we say whose claim it is.
 
-In this post, we compare the major players on the metrics that matter most.
+## At a glance
 
-## Quick Comparison
+| | Language | License | Isolation by default | GitHub stars* |
+|---|---|---|---|---|
+| **OpenClaw** | TypeScript | MIT | Host for main session; sandbox opt-in | ~396k |
+| **Hermes Agent** | Python (per repo files) | MIT | Command approval, DM pairing; container backends available | ~272k |
+| **Nanobot** | Python | MIT | Not described in README | ~51k |
+| **ZeroClaw** | Rust | MIT or Apache-2.0 | "Supervised" autonomy; OS-level sandboxes | ~34k |
+| **NanoClaw** | Node host, Bun runner | MIT | Container per agent | ~31k |
+| **PicoClaw** | Go | MIT | Minimal; README warns against production use | ~30k |
 
-| Feature | OpenClaw | ZeroClaw | NanoClaw | AgentForge | AutoPilot |
-|---------|----------|----------|----------|------------|-----------|
-| GitHub Stars | 191K | 42K | 28K | 15K | 8K |
-| Active Instances | 21K+ | 5K | 3K | 1.5K | 800 |
-| Skills Ecosystem | 4,000+ | 500 | 200 | 800 | 100 |
-| Local Models | Yes | Yes | Yes | Partial | No |
-| Open Source | Yes | Yes | Yes | Partial | No |
-| Permission Model | Granular | Basic | Granular | Basic | None |
+*As displayed on GitHub on 14 December 2026. Stars measure attention, not quality.
 
 ## OpenClaw
 
-**Strengths**: Massive ecosystem, active community, flexible architecture, strong permission model, supports all major LLM providers including local models.
+The reference point. A TypeScript project stewarded by the OpenClaw Foundation, with native apps, a web dashboard, "Discord, iMessage, Slack, Teams, Telegram, WhatsApp, and 20+ more" channels, a large skills registry (ClawHub), plugins, multi-agent routing and swappable model providers.
 
-**Weaknesses**: Skills marketplace has security gaps (11.3% concerning), can be resource-intensive, steep learning curve for advanced configurations.
+**Security model:** its README is direct that tools "run on the host for the main session unless you configure sandboxing". New DM senders must be paired by default. The sandbox, which runs tools in locked-down containers, is opt-in.
 
-**Best for**: Users who want maximum flexibility and the largest skill ecosystem.
+**Choose it if** you want the most features, channels and community, and you're willing to configure security deliberately. See [Is OpenClaw safe?](/blog/is-openclaw-safe)
+
+## Hermes Agent
+
+From Nous Research, billed as "the self-improving AI agent." It's the second-largest project here and the most direct competitor.
+
+- **Security:** command approval, DM pairing and container isolation, with six terminal backends (local, Docker, SSH, Modal, Daytona and Vercel Sandbox).
+- **Channels:** Telegram, Discord, Slack, WhatsApp, Signal and CLI, plus Home Assistant and email.
+- **Skills:** compatible with the agentskills.io open standard.
+- **Migration:** includes `hermes import-agent openclaw`, which imports from `~/.openclaw`.
+
+**Choose it if** you want a full-featured alternative with more execution backends, or an easy way to try something else with your existing OpenClaw setup.
+
+## Nanobot
+
+From HKUDS, a Python "lightweight open-source personal agent" with a web UI and a Python gateway. Its README shows eight concurrent live sessions on a single gateway at about 149 MiB.
+
+- **Channels:** "15+ chat apps", including Telegram, Discord, Slack, Feishu, WeChat, WhatsApp, Email, Mattermost and Linear.
+- **Install:** `uv tool install nanobot-ai` or `pip install nanobot-ai`.
+- **Security:** the README doesn't describe an isolation model, so check before giving it access to anything important.
+
+**Choose it if** you work in Python and want something you can read and modify comfortably.
 
 ## ZeroClaw
 
-ZeroClaw positions itself as the lightweight alternative. It uses a minimal core with a plugin system similar to OpenClaw's skills.
+A Rust project that ships as "a single Rust binary you configure and run."
 
-**Strengths**: Smaller footprint (uses roughly half the RAM), faster cold start, simpler configuration, curated plugin marketplace with mandatory code review.
+- **Security by default:** its default autonomy is "supervised": medium-risk operations need approval and high-risk ones are blocked. It adds workspace boundaries, command policy, OS-level sandboxes (Landlock, Bubblewrap, Seatbelt or Docker) and cryptographic tool receipts. A "YOLO mode" turns the safety gates off for trusted dev machines.
+- **Hardware:** GPIO, I2C, SPI and USB on Raspberry Pi, STM32, Arduino and ESP32.
+- **Channels and models:** "30+ channels" and around twenty model providers, including Anthropic, OpenAI and Ollama.
 
-**Weaknesses**: Much smaller ecosystem (500 vs 4,000+ skills), fewer LLM providers supported, less active community, missing advanced features like workflow chaining.
-
-**Best for**: Users with limited hardware who want a simpler, more curated experience.
+**Choose it if** you want safer defaults than OpenClaw out of the box, a single binary, or to drive hardware.
 
 ## NanoClaw
 
-NanoClaw focuses on embedded and edge deployments. It is designed to run on devices like Raspberry Pi, NAS units, and IoT hardware.
+Built around one idea: an agent you can actually understand, isolated by default. Its README describes OpenClaw as having "nearly half a million lines of code, 53 config files, and 70+ dependencies". That's NanoClaw's claim, which we haven't verified, but it explains the motivation.
 
-**Strengths**: Extremely lightweight, runs on ARM processors, efficient local model support, good for home automation and IoT.
+- **Isolation:** each agent runs in a Linux container and "can only see what's explicitly mounted". API keys sit behind a credential gateway rather than inside the agent. Locking down outbound network access is opt-in.
+- **Channels:** a long list, from WhatsApp, Telegram, Slack and Teams to Matrix, Signal, iMessage and email, each added on demand.
+- **Requirements:** about 4 GB of RAM.
+- **Worth knowing:** setup sends diagnostics to PostHog unless you set `NANOCLAW_NO_DIAGNOSTICS=1`.
 
-**Weaknesses**: Very limited skill ecosystem, no cloud model support, basic UI, less suitable for complex workflows.
+**Choose it if** container isolation by default matters more to you than OpenClaw's feature breadth.
 
-**Best for**: IoT enthusiasts and home automation users who want AI agents on edge devices.
+## PicoClaw
 
-## AgentForge
+From Sipeed, written in Go, aimed at very small hardware. Its headline is "$10 Hardware · 10MB RAM · ms Boot". The README adds that recent builds may use 10–20 MB.
 
-AgentForge takes a more structured approach with predefined agent templates and a visual workflow builder.
+- **Relation to OpenClaw:** "not a fork", but it loads skills from `SKILL.md` files and can install from ClawHub, so many OpenClaw skills carry over.
+- **Channels:** 19+ platforms, including several popular in China (Weixin, QQ, DingTalk, Feishu, WeCom).
+- **Maturity:** the README is explicit: "Do not deploy to production before v1.0." As of its last news entry (v0.2.9, May 2026), it hadn't reached 1.0.
 
-**Strengths**: Visual builder is excellent for non-technical users, good templates for common use cases, professional support available.
+PicoClaw's README also compares itself with OpenClaw, listing OpenClaw at over 1 GB of RAM. Those are PicoClaw's figures, not ours.
 
-**Weaknesses**: Partially proprietary (core is open, extensions are paid), smaller community, less flexible than OpenClaw for custom workflows.
+**Choose it if** you're experimenting on a single-board computer and don't need production reliability.
 
-**Best for**: Teams and non-technical users who prefer visual configuration over command-line setup.
+## How to choose
 
-## AutoPilot
+- **Want the most capability and community?** OpenClaw, configured carefully.
+- **Want safer defaults without much setup?** ZeroClaw (supervised autonomy) or NanoClaw (container per agent).
+- **Want a full alternative and an easy migration path?** Hermes Agent.
+- **Prefer Python?** Nanobot.
+- **Running on tiny hardware?** PicoClaw, for experiments.
 
-AutoPilot is a commercial product with a free tier. It focuses on business automation with built-in integrations for enterprise tools.
+Whichever you pick, the same rules apply: be careful with third-party skills ([why](/blog/clawhub-malicious-skills-2026-how-to-vet)), don't expose the agent's control interface to the internet, and limit what it can do on your behalf.
 
-**Strengths**: Polished UI, excellent enterprise integrations (Salesforce, SAP, etc.), managed hosting option, dedicated support.
+## Further reading
 
-**Weaknesses**: Not open-source, limited free tier, no local model support, vendor lock-in risk, expensive for individual users.
+- [OpenClaw vs Cursor](/blog/openclaw-vs-cursor)
+- [What changed in OpenClaw since 2.0](/blog/openclaw-2-0-to-december-2026-whats-changed)
+- [Is OpenClaw safe?](/blog/is-openclaw-safe)
 
-**Best for**: Enterprise teams with budget for commercial tooling and a need for built-in business integrations.
-
-## Our Verdict
-
-For most users, **OpenClaw remains the best choice** in 2026. Its ecosystem, flexibility, and community are unmatched. The security concerns are real but manageable with proper configuration — which is exactly what our [curated directory](/skills) and [setup service](/setup-service) address.
-
-If hardware constraints are your primary concern, **ZeroClaw** is worth considering. For IoT-specific use cases, **NanoClaw** fills a niche that OpenClaw does not target.
-
-The key differentiator is ecosystem size. With 4,000+ skills and an active developer community, OpenClaw provides capabilities that smaller alternatives cannot match. And with resources like this site to help navigate the ecosystem safely, the risk-reward balance tilts firmly in OpenClaw's favor.
-
-## Further Reading
-
-- [OpenClaw vs Cursor: Agent vs Editor](/blog/openclaw-vs-cursor) — How OpenClaw compares to Cursor and when to use each
-- [Is OpenClaw Safe? A Complete Security Guide](/blog/is-openclaw-safe) — Understand the real security risks and how to mitigate them
-- [Best OpenClaw Skills in 2026](/blog/best-openclaw-skills-2026) — Our curated picks for the best skills across every category
-- [Getting Started with OpenClaw](/tutorials/getting-started-with-openclaw) — Set up OpenClaw on any platform in minutes
-- [How to Run OpenClaw in Docker](/tutorials/openclaw-docker-setup) — Production-grade containerized deployment
+Sources (READMEs read 14 December 2026): [OpenClaw](https://github.com/openclaw/openclaw), [Hermes Agent](https://github.com/NousResearch/hermes-agent), [Nanobot](https://github.com/HKUDS/nanobot), [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw), [NanoClaw](https://github.com/nanocoai/nanoclaw), [PicoClaw](https://github.com/sipeed/picoclaw).

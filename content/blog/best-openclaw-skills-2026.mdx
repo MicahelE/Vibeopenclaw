@@ -1,156 +1,136 @@
 ---
-title: "Best OpenClaw Skills in 2026: Top 12 Security-Vetted Picks"
-description: "A curated list of the best OpenClaw skills in 2026, hand-picked and security-vetted by our team. Covers productivity, development, communication, and automation."
+title: "Best OpenClaw Skills in 2026: 11 Worth Knowing About"
+description: "Eleven useful OpenClaw skills on ClawHub for productivity, development, communication, deployment and security, with what each actually does, what ClawHub's security check shows, and how to install them."
 date: "2026-02-18"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["skills", "recommendations", "2026"]
 category: "skills"
+faqs:
+  - question: "How do I install a skill from ClawHub?"
+    answer: "Run `openclaw skills install @owner/skill-name`, for example `openclaw skills install @steipete/github`. Then start a new chat with /new or restart the Gateway so the agent picks it up."
+  - question: "Are ClawHub skills safe?"
+    answer: "Many are, but not all. Hundreds of malicious skills were published on ClawHub in 2026, and some got past its automated scanning. Each listing shows a security check result. Read the skill's SKILL.md before installing, whatever the check says."
+  - question: "What is the most popular OpenClaw skill?"
+    answer: "Of the skills in this list, pskoett's Self-Improving Agent had by far the most bookmarks on ClawHub when we checked in December 2026 (around 4,000), followed by steipete's GitHub skill (678)."
 ---
 
-## Our Vetting Process
+Below are eleven skills we think are worth knowing about, grouped by what they're for. For each one we checked the ClawHub listing on **14 December 2026** and recorded what the skill says it does, its latest version, and the result ClawHub's security check shows. ClawHub shows either **Clean** or a **Review** link that leads to a more detailed audit page.
 
-Every skill on this list has been through our security review process. We check source code, analyze permission requests, test in sandboxed environments, and monitor community feedback. Only skills that pass all checks earn our recommendation.
+Two caveats before you install anything:
 
-Browse the full directory at [vibeopenclaw.com/skills](/skills).
+- **A clean scan is not a guarantee.** In 2026, malicious skills got past ClawHub's scanners more than once. Read [how to vet a skill](/blog/clawhub-malicious-skills-2026-how-to-vet) before installing, and read each skill's `SKILL.md` yourself.
+- **Skills use your agent's access.** A skill doesn't have its own permissions. It works with whatever your agent can already do. See [how to limit that](/tutorials/install-manage-openclaw-skills).
+
+Every skill installs the same way:
+
+```bash
+openclaw skills install @owner/skill-name
+```
+
+Then start a new chat (`/new`) or run `openclaw gateway restart`.
 
 ## Productivity
 
-### Cognitive Memory
+### Self-Improving Agent (`@pskoett/self-improving-agent`)
 
-**Rating: Safe** | by icemilo414
+"Captures and maintains learnings, errors, and corrections," so the agent can avoid repeating mistakes across sessions. It's the most bookmarked skill on this list by a wide margin (about 4,000 bookmarks), and it's actively maintained, at version 4.0.5 as of October 2026.
 
-A persistent memory layer that lets AI agents recall past interactions and build on previous context. Only requires file system access — no network, no shell execution. Essential for long-running projects.
-
-```bash
-claw install icemilo414/cognitive-memory
-```
-
-### Self Improving Agent
-
-**Rating: Safe** | by pskoett
-
-Captures learnings, errors, and corrections to enable continuous improvement. Your agent gets smarter over time by tracking what works and what fails. The most popular skill on ClawHub for good reason.
+**ClawHub check:** Clean.
 
 ```bash
-claw install pskoett/self-improving-agent
+openclaw skills install @pskoett/self-improving-agent
 ```
 
-### Pndr
+### Cognitive Memory (`@icemilo414/cognitive-memory`)
 
-**Rating: Safe** | by dgershman
+A multi-store memory system modelled on how people remember, with encoding, consolidation, decay and recall. Worth comparing with OpenClaw's own options first: since v2026.11.10, OpenClaw ships a built-in **Knowledge** memory plugin (see [what changed since 2.0](/blog/openclaw-2-0-to-december-2026-whats-changed)).
 
-Intelligent note-taking that captures thoughts, generates summaries, and surfaces relevant past notes based on current context. Great for building a personal knowledge base.
+**ClawHub check:** Review. Version 1.0.8, last updated May 2026.
 
-```bash
-claw install dgershman/pndr
-```
+### Pndr (`@dgershman/pndr`)
+
+Connects your agent, over MCP, to Pndr, a personal productivity app with ideas, tasks, a journal, habits, package tracking and lists. Pndr's free tier is read-only; writing to it needs the paid Pro plan.
+
+**ClawHub check:** Review.
 
 ## Development
 
-### Github
+### GitHub (`@steipete/github`)
 
-**Rating: Safe** | by steipete
+"Interact with GitHub using the `gh` CLI": issues, pull requests, CI runs and API queries. It relies on the GitHub CLI being installed and signed in, so it can only do what your `gh` login can do. It's by Peter Steinberger, who created OpenClaw.
 
-Our top pick for developers. Full GitHub integration via the gh CLI — manage issues, pull requests, CI runs, and advanced API queries without leaving your terminal. Only requires a GitHub token.
-
-```bash
-claw install steipete/github
-```
-
-### PR Reviewer
-
-**Rating: Safe** | by briancolinger
-
-Automated pull request review that catches bugs, security issues, and style problems. Posts inline comments directly on GitHub PRs — no data sent anywhere except your own repo.
+**ClawHub check:** Clean.
 
 ```bash
-claw install briancolinger/pr-reviewer
+openclaw skills install @steipete/github
 ```
 
-### Git Essentials
+### Git Essentials (`@arnarsson/git-essentials`)
 
-**Rating: Safe** | by arnarsson
+Common Git commands and workflows for branching, committing and collaboration. Useful if you want the agent to follow consistent Git habits.
 
-Streamlined Git workflows with semantic commit messages, smart branch management, and well-structured PR creation. Only requires Git repository access, making it one of the safest dev tools available.
+**ClawHub check:** Clean.
 
-```bash
-claw install arnarsson/git-essentials
-```
+### PR Reviewer (`@briancolinger/pr-reviewer`)
+
+Automated GitHub pull request review, with diff analysis, lint integration and structured reports. Its latest release notes mention fixes for earlier security-scan flags (declaring runtime dependencies, environment variables and write paths). Read the current audit page before you install it.
+
+**ClawHub check:** Review.
 
 ## Communication
 
-### Slack
+### Slack (`@steipete/slack`)
 
-**Rating: Caution** | by steipete
+Teaches the agent to use OpenClaw's `slack` tool for actions like reacting to messages and pinning or unpinning items. It isn't how OpenClaw *connects* to Slack. That's the [Slack channel](/tutorials/openclaw-slack-bot-setup). This skill adds actions on top.
 
-Full Slack integration for AI agents. Read channels and DMs, send messages, react to posts, and manage your workspace. The caution rating is due to the Slack bot token and network requirements.
+**ClawHub check:** Clean.
 
-```bash
-claw install steipete/slack
-```
+### Voice Reply (`@stolot0mt0m/voice-reply`)
 
-### Voice Reply
+Local text-to-speech using Piper voices via sherpa-onnx, fully offline, with no API keys. It's **Linux only**, needs sherpa-onnx, Piper voice models and ffmpeg, and its setup runs an install script with `sudo`. Read that script before running it.
 
-**Rating: Safe** | by stolot0mt0m
+**ClawHub check:** Review.
 
-Text-to-speech integration that converts agent responses to natural-sounding voice output. Supports multiple languages and voices with clean, transparent permissions.
+## Deployment
 
-```bash
-claw install stolot0mt0m/voice-reply
-```
+### Deploy Agent (`@sherajdev/deploy-agent`)
 
-## Automation
+A multi-step deployment flow for full-stack apps: build, test, push to GitHub and deploy to Cloudflare Pages, asking for **human approval at each step**. That approval step is the right design for anything that touches production.
 
-### Browse
-
-**Rating: Caution** | by pkiv
-
-Web browsing automation for AI agents. Navigate sites, extract content, fill forms, and capture screenshots. The caution rating reflects its network and headless browser access — powerful but review permissions carefully.
-
-```bash
-claw install pkiv/browse
-```
-
-### Deploy Agent
-
-**Rating: Caution** | by sherajdev
-
-Automated build, test, and deploy pipeline for cloud providers. Supports Docker, Kubernetes, and serverless with rollback capabilities. Needs cloud credentials, so review the permission scope.
-
-```bash
-claw install sherajdev/deploy-agent
-```
+**ClawHub check:** Review.
 
 ## Security
 
-### Skill Vetting
+### Skill Vetting (`@eddygk/skill-vetting`)
 
-**Rating: Safe** | by eddygk
+Helps the agent vet ClawHub skills for security and usefulness before you install them. It downloads a skill for inspection rather than installing it, which is a sensible way to look before you leap. It doesn't replace reading the skill yourself.
 
-Scans OpenClaw skill source code for malicious patterns, excessive permissions, and known vulnerabilities. Read-only file access plus network for CVE lookups. A must-have before installing new skills.
+**ClawHub check:** Review.
 
-```bash
-claw install eddygk/skill-vetting
-```
+### Side Peace (`@bitbrujo/side-peace`)
 
-### Side Peace
+A minimal way to hand secrets to your agent securely, with no external dependencies. Small skills like this are easy to read in full, which is what you want from anything that handles secrets.
 
-**Rating: Safe** | by bitbrujo
+**ClawHub check:** Review.
 
-A privacy-focused sidecar that monitors AI agent actions in real time. Flags suspicious behavior, blocks unauthorized operations, and maintains a full audit log. Well-designed with minimal permissions.
+## A skill we've dropped from this list
 
-```bash
-claw install bitbrujo/side-peace
-```
+An earlier version of this article recommended a browser automation skill listed as `pkiv/browse`. That listing no longer exists on ClawHub, so we've removed it. For browser automation, OpenClaw has built-in browser control. Recent releases added features like [browser tab handoff](/blog/openclaw-2-0-to-december-2026-whats-changed).
 
-## How to Explore More
+## Before you install any of these
 
-Our full [Skills Directory](/skills) lets you search, filter by category, and sort by security rating. Every skill includes detailed permission breakdowns and install instructions.
+1. Open the ClawHub listing and read `SKILL.md` in full.
+2. If the check shows **Review**, open the audit page and read what it found.
+3. Reject anything that asks you to paste commands or download extra files during setup.
+4. Install one skill at a time, and try it in a new chat before relying on it.
 
-Want these installed and configured for you? Check out our [Setup Service](/setup-service) — our Full Configuration plan includes up to 10 vetted skills.
+More skills, with their access requirements, are in our [skills directory](/skills).
 
-## Further Reading
+## Further reading
 
-- [How to Install and Manage OpenClaw Skills Safely](/tutorials/install-manage-openclaw-skills) — Step-by-step guide to skill installation and security vetting
-- [Is OpenClaw Safe?](/blog/is-openclaw-safe) — Understand the security risks and how to protect yourself
-- [OpenClaw vs Alternatives](/blog/openclaw-vs-alternatives) — See how OpenClaw compares to ZeroClaw, NanoClaw, and more
+- [How to vet a ClawHub skill before installing it](/blog/clawhub-malicious-skills-2026-how-to-vet)
+- [How to install and manage OpenClaw skills](/tutorials/install-manage-openclaw-skills)
+- [Build your own skill](/tutorials/build-custom-openclaw-skills)
+
+Source: the ClawHub listing for each skill, checked 14 December 2026.

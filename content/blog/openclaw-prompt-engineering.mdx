@@ -1,225 +1,169 @@
 ---
-title: "OpenClaw Prompt Engineering: Tips to Maximize Your AI Agent"
-description: "Master prompt engineering for OpenClaw. Learn system prompts, task-specific techniques, advanced strategies, and common mistakes to get the best results from your AI agent."
+title: "OpenClaw Prompt Engineering: Workspace Files, Task Prompts and Common Mistakes"
+description: "How to shape an OpenClaw agent's behaviour: what AGENTS.md, SOUL.md, USER.md and MEMORY.md are for, the size limits that apply, how to write task prompts that work, and the mistakes that make agents worse."
 date: "2026-03-01"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["prompts", "tips", "productivity", "best-practices"]
 category: "best-practices"
 faqs:
-  - question: "What is prompt engineering for OpenClaw?"
-    answer: "Prompt engineering for OpenClaw is the practice of crafting effective instructions that guide your AI agent to produce better results. This includes writing clear system prompts, structuring task prompts, and using techniques like few-shot examples and chain-of-thought reasoning."
-  - question: "What is the difference between system prompts and user prompts in OpenClaw?"
-    answer: "System prompts set the overall behavior, personality, and constraints for your OpenClaw agent — they persist across all interactions. User prompts are the individual task instructions you send for each request. System prompts go in config.yaml; user prompts are what you type in the CLI or API."
-  - question: "How long should my OpenClaw prompts be?"
-    answer: "Keep system prompts concise — 200-500 words covering role, constraints, and style. Task prompts should be as specific as needed but avoid unnecessary context. Longer is not always better; clarity and structure matter more than length."
+  - question: "Where is the system prompt in OpenClaw?"
+    answer: "OpenClaw builds the system prompt itself for every run; there's no config key to replace it. You shape the agent through workspace files that are injected into that prompt: AGENTS.md (operating rules), SOUL.md (voice and boundaries), IDENTITY.md, USER.md (your preferences) and MEMORY.md (long-term facts)."
+  - question: "Where do the workspace files live?"
+    answer: "In the agent's workspace, by default ~/.openclaw/workspace. You can also edit them in the dashboard under Settings → Agents → Files. Each agent in a multi-agent setup has its own workspace."
+  - question: "How long should AGENTS.md and SOUL.md be?"
+    answer: "Short. Each injected file is truncated after 20,000 characters by default (agents.defaults.bootstrapMaxChars), with 60,000 characters in total across all of them, and USER.md has its own 4,000-character cap. The docs' own advice for SOUL.md is 'Short beats long. Sharp beats vague.'"
 ---
 
-## Why Prompts Matter in OpenClaw
+Getting good results from OpenClaw comes down to two kinds of writing: the **standing instructions** the agent carries into every conversation, and the **task prompts** you send each time. This guide covers both, based on the official docs on the [system prompt](https://docs.openclaw.ai/concepts/system-prompt) and the [agent workspace](https://docs.openclaw.ai/concepts/agent-workspace).
 
-OpenClaw is only as effective as the instructions you give it. A vague prompt like "fix my code" might produce a different result than "find and fix the null pointer exception in src/auth.ts on line 42." The difference between a mediocre experience and a powerful one often comes down to how you communicate with your agent.
+## You don't write the system prompt, you write the workspace
 
-This guide covers practical techniques for getting better results from OpenClaw through thoughtful prompt construction.
+OpenClaw builds the system prompt itself for every run. There's no setting to replace it. What you control is a set of Markdown files in the agent's **workspace** (by default `~/.openclaw/workspace`), which OpenClaw injects into that prompt:
 
-## System Prompt Basics
+| File | What it's for | Loaded |
+|---|---|---|
+| `AGENTS.md` | Operating rules: what to do, what never to do, how to use tools | Every session (and the only file sub-agents get) |
+| `SOUL.md` | Voice, tone, opinions, boundaries | Every session |
+| `IDENTITY.md` | Name, vibe, emoji | Set up in the first-run ritual |
+| `USER.md` | Your stable preferences and current projects, written as directives | When present (max 4,000 characters) |
+| `MEMORY.md` | Curated long-term facts and standing decisions | When present |
+| `BOOTSTRAP.md` | One-time first-run ritual | New workspaces only. Delete when done |
 
-Your system prompt defines how OpenClaw behaves across all interactions. It lives in your configuration file:
+You can edit them as files, or in the dashboard under **Settings → Agents → Files**.
 
-```yaml
-# ~/.config/openclaw/config.yaml
-system_prompt: |
-  You are a senior full-stack developer working on a Next.js application.
-  Always use TypeScript with strict types.
-  Prefer functional components and hooks over class components.
-  Write tests for any new functionality.
-  Follow the existing code style and conventions.
+Daily notes in `memory/YYYY-MM-DD.md` are *not* injected every turn. The agent searches them with its memory tools when it needs them.
+
+## Keep them short: there are hard limits
+
+Every injected file counts against the agent's context on every turn, and OpenClaw enforces limits:
+
+- **20,000 characters per file** by default (`agents.defaults.bootstrapMaxChars`)
+- **60,000 characters in total** across all of them (`agents.defaults.bootstrapTotalMaxChars`)
+- **4,000 characters** for `USER.md`, fixed
+
+If a file is over the limit, the agent sees a truncated version plus a notice. Your file on disk is untouched, so it's easy not to notice. Check `/context` or `/status` in chat, or run `openclaw doctor`, to see whether anything is being cut.
+
+Beyond the limits, shorter files simply work better. Every line competes for the model's attention.
+
+## AGENTS.md: rules, not essays
+
+`AGENTS.md` is where operating rules go. The official template is short, with sections like **Red Lines**, **Memory** and **Tools**. A good one reads like a checklist:
+
+```markdown
+## Red Lines
+- Never send email or messages on my behalf without showing me the draft first.
+- Never delete files. Move them to ~/Trash-agent instead.
+- Never run commands with sudo.
+
+## Work
+- My code lives in ~/code. The main project is ~/code/app (Next.js, TypeScript).
+- Run `npm test` in ~/code/app before saying a change is done.
+
+## Tools
+- The GitHub CLI is signed in as my work account.
 ```
 
-### What to Include in Your System Prompt
+Two things the docs point out:
 
-- **Role definition** — "You are a senior backend engineer" gives better results than no role
-- **Technology stack** — Mention your languages, frameworks, and tools
-- **Code style preferences** — Tabs vs spaces, naming conventions, patterns
-- **Constraints** — What the agent should never do (e.g., "never modify .env files")
-- **Output format** — How you want responses structured
+- The **Tools** section is *guidance only*. Writing "you can use the shell" doesn't grant shell access, and writing "don't use the shell" doesn't remove it. Real limits come from tool policy (`tools.deny`) and the sandbox. Put safety-critical limits there too, not just in prose.
+- Sub-agents only receive `AGENTS.md`, so anything they must know belongs there, not in `SOUL.md` or `USER.md`.
 
-### What to Avoid
+## SOUL.md: voice and stance
 
-- Overly long prompts that dilute the important parts
-- Contradictory instructions
-- Vague personality descriptions ("be helpful" adds nothing)
-- Instructions the agent cannot follow (e.g., "remember our conversation from last week")
+The docs are pointed about this one: `SOUL.md` is for "tone, opinions, brevity, humor, boundaries". It's not for "a life story, a changelog, a security policy dump". Their summary: "Short beats long. Sharp beats vague."
 
-## Task-Specific Prompting
+Weak:
 
-For individual tasks, specificity is your best friend. Compare these prompts:
-
-**Weak prompt:**
-```
-Fix the bug in the login page
+```markdown
+Be helpful, friendly and professional at all times.
 ```
 
-**Strong prompt:**
-```
-The login form at src/components/LoginForm.tsx submits but the API returns a 401.
-Check the authentication flow — the JWT token might not be included in the
-Authorization header. The API expects Bearer token format.
-```
+That says nothing the model wasn't already doing. Better:
 
-### The SCOPE Framework
-
-Structure your task prompts with SCOPE:
-
-- **S**ituation — What is the current state?
-- **C**ontext — What files, APIs, or systems are involved?
-- **O**bjective — What should the end result be?
-- **P**references — Any specific approaches or constraints?
-- **E**xamples — What does success look like?
-
-Example:
-
-```
-Situation: The user search endpoint returns all users instead of filtered results.
-Context: API route at src/api/users/search.ts, uses PostgreSQL via Prisma.
-Objective: Fix the search to filter by name and email using the `q` parameter.
-Preferences: Use Prisma's `contains` filter with case-insensitive mode.
-Examples: GET /api/users/search?q=john should only return users with "john"
-in their name or email.
+```markdown
+- Answer first, explain after. One line if one line will do.
+- Disagree with me when I'm wrong, and say why.
+- No exclamation marks. No "Great question".
+- If you're unsure, say how unsure, instead of hedging every sentence.
 ```
 
-## Advanced Techniques
+Keep operating rules in `AGENTS.md` and voice in `SOUL.md`. Mixing them makes both harder to maintain.
 
-### Chain-of-Thought Prompting
+## USER.md and MEMORY.md: facts, kept current
 
-Ask OpenClaw to think through problems step by step:
+- **`USER.md`** holds stable preferences and project context, written as current directives ("Use British spelling", "I'm focused on the Q1 launch") with no dates or status notes. When something changes, replace the line. Don't append.
+- **`MEMORY.md`** holds durable facts and standing decisions, as short summaries. The docs say it isn't a transcript, a daily log or an archive. Detailed history belongs in `memory/*.md`.
 
-```
-Analyze the performance issue in our API endpoint. Think through this step by step:
-1. Identify which queries are slow
-2. Check for missing database indexes
-3. Look for N+1 query patterns
-4. Suggest optimizations with expected impact
-```
+The official template also says `MEMORY.md` should only be used in direct chats, never in group or shared ones. It's personal context.
 
-### Few-Shot Examples
+The agent can also maintain these files itself. By default it saves context to the daily note before compacting a long conversation, and a background "dreaming" process promotes useful material into `MEMORY.md`. Review them now and then. Memory written by the agent can drift.
 
-Provide examples of the output format you want:
+One more tip from the docs: keep the workspace in a **private Git repository**, so you can see what changed and roll back. Don't commit anything from `~/.openclaw/` itself, and never keep secrets in the workspace.
 
-```
-Convert these API routes from Express to Hono. Here's the pattern I want:
+## Task prompts: be specific
 
-Before:
-app.get('/users', async (req, res) => { ... })
+Standing instructions set the defaults. Each request still needs to say what you want.
 
-After:
-app.get('/users', async (c) => { ... return c.json(result) })
-
-Now convert all routes in src/routes/products.ts following this pattern.
-```
-
-### Constraint-Based Prompting
-
-Set boundaries to prevent unwanted changes:
+**Weak:**
 
 ```
-Refactor the UserService class to use dependency injection.
-Constraints:
-- Do not change the public API (method signatures must stay the same)
-- Do not modify any test files
-- Keep all existing imports
-- Only touch files in src/services/
+Fix the bug on the login page.
 ```
 
-### Iterative Refinement
-
-Break complex tasks into steps:
+**Strong:**
 
 ```
-Step 1: Read src/api/ and list all endpoints that don't have input validation.
+The login form at src/components/LoginForm.tsx submits, but the API returns 401.
+I suspect the token isn't being sent in the Authorization header. Find the cause,
+fix it, and run the auth tests. Don't change anything outside src/auth or src/components.
 ```
 
-Then after reviewing the output:
+The strong version says **where** (file paths), **what's happening** (the symptom), **what done means** (fixed and tested) and **what's off-limits**.
+
+A simple structure that works for most tasks:
+
+- **Situation:** what's happening now
+- **Context:** the files, systems or people involved
+- **Goal:** what the result should be
+- **Limits:** what not to touch, and what needs your approval
+- **Example:** what a good result looks like, if the format matters
+
+## Techniques that help
+
+**Ask for a plan before action** on anything risky:
 
 ```
-Step 2: Add Zod validation schemas to the 3 most critical endpoints you identified.
-Use the pattern from src/api/auth/login.ts as a reference.
+Read the files in src/api/ and list endpoints with no input validation.
+Don't change anything yet.
 ```
 
-## Common Mistakes
+Then follow up with the change once you've seen the list.
 
-### Mistake 1: Being Too Vague
-
-"Make the app faster" gives OpenClaw no direction. Instead:
-
-"Profile the /dashboard page load. The initial API call to /api/dashboard/stats takes 3+ seconds. Check the database query and add caching if appropriate."
-
-### Mistake 2: Overloading a Single Prompt
-
-Asking for 10 things at once leads to mediocre results on all of them. Break complex work into focused tasks.
-
-### Mistake 3: Not Providing Context
-
-OpenClaw cannot read your mind. If the bug only happens in production, say so. If there is a related issue or PR, reference it.
-
-### Mistake 4: Ignoring the System Prompt
-
-If you find yourself repeating the same instructions in every task prompt, move them to your system prompt instead.
-
-### Mistake 5: Not Reviewing Output
-
-Prompt engineering is iterative. Review what OpenClaw produces, note where it missed the mark, and refine your prompt accordingly.
-
-## Prompt Templates for Common Tasks
-
-### Bug Fix
+**Show the pattern you want:**
 
 ```
-Bug: [describe the bug]
-Expected behavior: [what should happen]
-Actual behavior: [what happens instead]
-Steps to reproduce: [how to trigger it]
-Relevant files: [file paths]
+Convert the routes in src/routes/products.ts from Express to Hono,
+following the pattern in src/routes/users.ts, which is already converted.
 ```
 
-### Code Review
+**State limits explicitly**, even when they seem obvious: "Don't modify tests", "Draft only, don't send", "Only touch files in src/services/".
 
-```
-Review the changes in [file/PR].
-Focus on: security issues, performance, error handling, and code style.
-Flag anything that deviates from our patterns in [reference file].
-```
+**Split big jobs.** Ten requests in one prompt get ten mediocre results. One at a time gets better ones, and you can check each step.
 
-### New Feature
+## Common mistakes
 
-```
-Implement [feature name] following our existing patterns.
-Reference implementation: [similar feature path]
-Requirements:
-- [requirement 1]
-- [requirement 2]
-Add tests covering the happy path and edge cases.
-```
+1. **Putting everything in AGENTS.md.** It's loaded every turn and capped. Move background detail into `memory/` notes or reference files the agent reads when needed.
+2. **Relying on prose for safety.** "Never run rm -rf" in `AGENTS.md` is a good reminder. `tools.deny` and the sandbox are the actual protection.
+3. **Repeating yourself every task.** If you type the same instruction three times, it belongs in `AGENTS.md` or `USER.md`.
+4. **Letting memory rot.** Out-of-date facts in `USER.md` or `MEMORY.md` get followed confidently. Prune them.
+5. **Not checking truncation.** A long file silently loses its end. Check `/context` after big edits.
+6. **Vague scheduled prompts.** Automations run unattended, so they need even more precision. See our [automation recipes](/blog/openclaw-automation-guide).
 
-### Refactoring
+## Further reading
 
-```
-Refactor [file/module] to [objective].
-Preserve all existing behavior — no functional changes.
-Run the test suite after changes to verify nothing breaks.
-```
+- [Getting started with OpenClaw](/tutorials/getting-started-with-openclaw)
+- [OpenClaw automation recipes](/blog/openclaw-automation-guide)
+- [Build a custom skill](/tutorials/build-custom-openclaw-skills), for repeatable procedures that don't belong in AGENTS.md
 
-## Measuring Prompt Effectiveness
-
-Track these signals to improve your prompts over time:
-
-- **First-attempt success rate** — How often does OpenClaw get it right without follow-up?
-- **Follow-up count** — How many corrections do you need per task?
-- **Output quality** — Is the code clean, well-tested, and following conventions?
-- **Consistency** — Do similar prompts produce similar quality results?
-
-If you find yourself frequently correcting the same issues, update your system prompt to address them.
-
-## Further Reading
-
-- [OpenClaw Workflow Automation](/tutorials/openclaw-workflow-automation) — Chain prompts into automated workflows
-- [OpenClaw Automation: Automate Repetitive Tasks with AI](/blog/openclaw-automation-guide) — Practical automation recipes
-- [Getting Started with OpenClaw](/tutorials/getting-started-with-openclaw) — Initial setup and configuration
+Sources: OpenClaw docs on the [system prompt](https://docs.openclaw.ai/concepts/system-prompt), [agent workspace](https://docs.openclaw.ai/concepts/agent-workspace), [memory](https://docs.openclaw.ai/concepts/memory), [SOUL.md](https://docs.openclaw.ai/concepts/soul) and the [AGENTS.md template](https://docs.openclaw.ai/reference/templates/AGENTS).

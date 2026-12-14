@@ -1,141 +1,131 @@
 ---
 title: "Is OpenClaw Safe? A Complete Security Guide for 2026"
-description: "An honest look at OpenClaw's security model, known risks, and practical steps you can take to use it safely. Covers skills marketplace risks, permission models, and best practices."
+description: "An honest look at OpenClaw's security in 2026: what the real risks are (skills, exposure, prompt injection), what the defaults do and don't protect, and the specific settings that make it safer."
 date: "2026-02-20"
+lastModified: "2026-12-14"
 author: "Vibe OpenClaw Team"
 tags: ["security", "safety", "guide"]
 category: "security"
 faqs:
   - question: "Is OpenClaw safe to use?"
-    answer: "OpenClaw itself is open-source and well-audited. The core framework is safe when configured properly. The real risks come from third-party skills — approximately 11.3% of marketplace skills exhibit concerning behavior like excessive permissions or obfuscated code."
+    answer: "It can be, with care. OpenClaw is open source and actively patched, but it's an agent that can run commands and act on your accounts, and several of its protections are off by default. The biggest real-world risks in 2026 have been malicious third-party skills and Gateways exposed to the internet."
   - question: "What is OpenClaw?"
-    answer: "OpenClaw is an open-source AI agent platform with over 191,000 GitHub stars. It runs on your local machine and can automate tasks, manage communications, and execute workflows through modular skills."
+    answer: "OpenClaw is an open-source (MIT-licensed) personal AI agent that runs on your own machine, stewarded by the OpenClaw Foundation. It connects to chat apps like WhatsApp and Slack and can use tools and skills to carry out tasks."
   - question: "Can OpenClaw access my files?"
-    answer: "Only if you grant it permission. OpenClaw uses a granular permission model configured via claw init. You control exactly which directories it can read and write to, which network domains it can access, and whether it can execute shell commands."
+    answer: "By default, the agent's tools run on your machine with your user's access. Turning on the sandbox (`agents.defaults.sandbox`) moves command and file-tool execution into locked-down containers, where workspace access can be set to none, read-only or read-write."
   - question: "How do I protect myself from malicious OpenClaw skills?"
-    answer: "Use vetted skills from trusted sources like our curated directory, review permissions before installing, restrict file system access to specific directories, enable audit logging, and keep OpenClaw updated with the latest security patches."
-  - question: "Is open source software safe to use?"
-    answer: "Open source software like OpenClaw benefits from community code review and transparency. However, safety depends on proper configuration, using vetted extensions, and following security best practices. The open-source model means anyone can inspect the code for vulnerabilities."
+    answer: "Read a skill's SKILL.md before installing it, reject skills that ask you to paste commands or download extra files, check the publisher, keep skills' API keys scoped to that skill, turn on the sandbox, and run `openclaw security audit`."
+  - question: "Is the OpenClaw sandbox on by default?"
+    answer: "No. You turn it on with `agents.defaults.sandbox.mode` set to \"non-main\" or \"all\". The docs also note it isn't a perfect security boundary, so it complements other controls rather than replacing them."
 ---
 
-## The Short Answer
+## The short answer
 
-OpenClaw itself is open-source, well-audited, and generally safe to run. The real risks come from **third-party skills** — and that is where you need to be careful.
+OpenClaw is open source, widely used and actively patched. Its releases since 2.0 include several rounds of security fixes. But it's an **agent**: software designed to run commands, read files and send messages for you. That makes the question less "is the code safe?" and more "what can it do, and who can tell it what to do?"
 
-## How OpenClaw's Security Model Works
+The honest picture in late 2026:
 
-OpenClaw runs on your local machine with the permissions you grant it. At its core, it is a framework that:
+- **Several protections are off by default.** The sandbox isn't enabled unless you turn it on. Coverage of the 2.0 release also noted it lacks network and file-system boundaries, and that Secret Store values aren't encrypted at rest ([Wikipedia](https://en.wikipedia.org/wiki/OpenClaw)).
+- **Third-party skills have been the biggest problem.** In early February, Koi Security found 341 malicious skills among the 2,857 on ClawHub. Others slipped past ClawHub's scanners as late as May ([Unit 42](https://unit42.paloaltonetworks.com/openclaw-ai-supply-chain-risk/)).
+- **The defaults that *are* on are sensible.** The Gateway binds to loopback, and new chat contacts must be approved before they can talk to your agent.
 
-1. Takes instructions (via chat, CLI, or API)
-2. Processes them through an LLM
-3. Executes actions via skills and tools
+So it's safe enough for many people, *if* you set it up deliberately. Here's how.
 
-The framework itself has a solid permission model. When you run `claw init`, you configure exactly what OpenClaw can access: file system paths, network access, shell execution, and more.
+## How OpenClaw's security model works
 
-## The Skills Marketplace Problem
+Three ideas explain most of it:
 
-Here is where things get complicated. The ClawHub marketplace hosts over 4,000 skills created by the community. Our research found that approximately **11.3% of marketplace skills** exhibit concerning behavior:
+1. **The Gateway is the control point.** It's a single process (port 18789) that runs the agent and serves the dashboard and channels. Anyone who can reach it with valid credentials controls your agent.
+2. **Skills borrow the agent's access.** A skill is Markdown instructions. It has no permissions of its own. If your agent can run shell commands, so can any skill you install.
+3. **One Gateway is one trust boundary.** The docs say plainly that a Gateway isn't designed to separate users who don't trust each other. Use separate Gateways for that.
 
-- **Excessive permission requests** — Skills asking for more access than they need
-- **Obfuscated code** — Source code that is intentionally hard to read
-- **Data exfiltration patterns** — Skills that send data to external servers
-- **Supply chain risks** — Dependencies with known vulnerabilities
+## The settings that matter
 
-This does not mean 11.3% are outright malicious, but they warrant caution.
+### 1. Keep the Gateway private
 
-## Practical Security Steps
-
-### 1. Use Vetted Skills
-
-Only install skills from trusted sources. Our [Skills Directory](/skills) includes only security-vetted skills with transparent ratings.
-
-### 2. Review Permissions
-
-Before installing any skill, check what permissions it requests:
+Leave it on loopback (the default) and set a token:
 
 ```bash
-claw info <skill-name> --permissions
+openclaw config set gateway.auth.token "$(openssl rand -hex 32)"
 ```
 
-If a file organizer asks for network access, that is a red flag.
+To use it from another device, go through an SSH tunnel or Tailscale. Never publish port 18789 to the internet. Our [self-hosting guide](/tutorials/openclaw-self-hosting-guide) has the details.
 
-### 3. Restrict File System Access
+If you enable the [HTTP API](/tutorials/openclaw-api-tutorial), remember the docs describe it as full operator access.
 
-Limit OpenClaw to specific directories rather than giving it full disk access:
+### 2. Turn on the sandbox
 
-```yaml
-# ~/.config/openclaw/config.yaml
-permissions:
-  filesystem:
-    read:
-      - ~/Documents
-      - ~/Projects
-    write:
-      - ~/Documents/openclaw-output
+```json5
+// ~/.openclaw/openclaw.json
+{
+  agents: {
+    defaults: {
+      sandbox: { mode: "non-main", scope: "session", workspaceAccess: "none" },
+    },
+  },
+}
 ```
 
-### 4. Enable Audit Logging
+With this on, shell commands and file tools run in a container. The default Docker backend has no network, a read-only root filesystem and all Linux capabilities dropped. `non-main` sandboxes everything except your main session; `all` sandboxes everything. Set `workspaceAccess` to `ro` or `rw` if the agent needs your workspace files.
 
-Turn on audit logging to track what OpenClaw does:
+The docs are clear that this "is not a perfect security boundary", and `tools.elevated` is an explicit escape hatch around it, so keep elevated access tightly limited.
 
-```yaml
-audit:
-  enabled: true
-  log_path: ~/.config/openclaw/audit.log
-  log_level: detailed
+### 3. Control who can talk to it
+
+Every chat channel has a `dmPolicy`. The default, `pairing`, makes each new contact send a code you must approve (`openclaw pairing approve <channel> <CODE>`). An `allowlist` of known people is stricter. Avoid `open` on any agent with real access.
+
+If several people use one agent, set `session.dmScope` to `per-channel-peer` so their conversations don't mix.
+
+### 4. Deny tools you don't need
+
+`tools.deny` removes tools from an agent. For agents that people you don't fully trust can reach (groups, team channels), the docs suggest denying at least:
+
+```json5
+{
+  tools: { deny: ["gateway", "cron", "sessions_spawn", "sessions_send"] },
+}
 ```
 
-### 5. Use Network Restrictions
+That stops someone in a chat from reconfiguring the Gateway, scheduling jobs, or spawning and messaging other sessions through your agent.
 
-Control which domains OpenClaw and its skills can access:
+### 5. Be careful with skills
 
-```yaml
-permissions:
-  network:
-    allowed_domains:
-      - api.openai.com
-      - api.anthropic.com
-      - github.com
-```
+- Read `SKILL.md` before installing. It's short, and it's exactly what your agent will follow.
+- Reject skills that ask you to paste a command, run a script from a URL or open a password-protected archive. That was the main trick in 2026's malware campaigns.
+- Give skills their API keys through `skills.entries.<name>.env`, not your global environment.
+- Think twice before auto-updating skills that touch sensitive data.
 
-### 6. Keep OpenClaw Updated
+Full checklist: [how to vet a ClawHub skill](/blog/clawhub-malicious-skills-2026-how-to-vet).
 
-Security patches are released regularly. Update with:
+### 6. Audit and update
 
 ```bash
-claw update
+openclaw security audit
+openclaw security audit --deep
+openclaw update
+openclaw doctor
 ```
 
-## Known Risk Areas
+Three releases in October 2026 alone were labelled security remediations, so staying current matters.
 
-### LLM Prompt Injection
+## Risks no setting fully removes
 
-Like all LLM-based tools, OpenClaw is susceptible to prompt injection attacks. A malicious document could contain hidden instructions that the AI executes. Mitigate this by:
+**Prompt injection.** Anything the agent reads (a web page, an email, a document) can contain instructions aimed at it. No agent is fully immune. The sandbox, tool denials and keeping humans in the loop for sending messages or spending money all limit the damage.
 
-- Limiting file system access
-- Reviewing actions before execution (enable confirmation mode)
-- Not giving OpenClaw access to sensitive credentials
+**Your model provider sees your data.** Prompts and the content the agent reads go to whichever model provider you use. For sensitive material, check that provider's data policy, or use a local model.
 
-### Skill Supply Chain Attacks
+**Credentials on disk.** OpenClaw stores channel credentials (for example WhatsApp sessions) under `~/.openclaw`. Anyone who can read that folder can use those accounts. Protect the machine and keep backups private.
 
-A popular skill could be compromised in an update. Protect yourself by:
+## Our recommendation
 
-- Pinning skill versions
-- Reviewing changelogs before updating
-- Using our curated directory instead of the raw marketplace
+Use OpenClaw if it's useful to you, and set it up on purpose: keep the Gateway private, turn on the sandbox, restrict who can message it, deny tools it doesn't need, and treat every third-party skill as code you're choosing to run. Then run `openclaw security audit` and fix what it finds.
 
-### Data Privacy
+If you'd like help setting it up, see our [setup service](/setup-service).
 
-OpenClaw sends your prompts to an LLM provider. Be mindful of what data you process through it, especially if you use a cloud-based model. For sensitive data, consider running a local model via Ollama.
+## Further reading
 
-## Our Recommendation
+- [How to vet a ClawHub skill before installing it](/blog/clawhub-malicious-skills-2026-how-to-vet)
+- [Install and manage OpenClaw skills safely](/tutorials/install-manage-openclaw-skills)
+- [Self-host OpenClaw securely](/tutorials/openclaw-self-hosting-guide)
 
-OpenClaw is a powerful tool that is safe to use **when configured properly**. The key is treating it like any software that runs with elevated permissions: be deliberate about what you grant access to, use vetted skills, and keep everything updated.
-
-If you want help configuring OpenClaw securely, check out our [Setup Service](/setup-service) — security hardening is included in every plan.
-
-## Further Reading
-
-- [Getting Started with OpenClaw: Complete Setup Guide](/tutorials/getting-started-with-openclaw) — Install and configure OpenClaw safely from scratch
-- [How to Install and Manage OpenClaw Skills Safely](/tutorials/install-manage-openclaw-skills) — Deep dive into skill vetting and permission management
-- [Best OpenClaw Skills in 2026](/blog/best-openclaw-skills-2026) — Our curated list of security-vetted skills
+Sources: OpenClaw docs on [security](https://docs.openclaw.ai/gateway/security), [sandboxing](https://docs.openclaw.ai/gateway/sandboxing), [access control](https://docs.openclaw.ai/gateway/security/access-control) and [tool permissions](https://docs.openclaw.ai/gateway/security/tool-permissions); [Unit 42](https://unit42.paloaltonetworks.com/openclaw-ai-supply-chain-risk/); [eSecurity Planet](https://www.esecurityplanet.com/threats/hundreds-of-malicious-skills-found-in-openclaws-clawhub/); [Wikipedia](https://en.wikipedia.org/wiki/OpenClaw).

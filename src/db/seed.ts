@@ -145,15 +145,15 @@ const skillData = [
     name: "Pndr",
     slug: "pndr",
     description:
-      "Intelligent note-taking and reflection tool. Captures thoughts, generates summaries, and surfaces relevant past notes based on current context. Helps build a personal knowledge base over time.",
+      "Connects your agent to Pndr, a personal productivity app with ideas, tasks, journal, habits, package tracking and lists, over MCP. Pndr's free tier is read-only; write access needs a paid Pro plan.",
     shortDescription:
-      "AI-powered note-taking with contextual recall",
+      "Pndr productivity app (tasks, journal, habits) via MCP",
     author: "dgershman",
     categorySlug: "productivity",
     githubUrl: null,
     clawhubUrl: "https://clawhub.ai/dgershman/pndr",
     securityRating: "safe",
-    permissionsRequired: "File system read/write",
+    permissionsRequired: "Pndr account, network access",
 
     featured: 0,
   },
@@ -259,9 +259,9 @@ const skillData = [
     name: "Slack",
     slug: "slack",
     description:
-      "Control Slack from your AI agent. React to messages, pin and unpin items, read channels and DMs, and manage your Slack workspace directly through OpenClaw commands.",
+      "Teaches the agent to use OpenClaw's slack tool for actions such as reacting to messages and pinning or unpinning items in Slack channels and DMs. Use it alongside the Slack channel, which handles the connection itself.",
     shortDescription:
-      "Slack integration for reading, sending, and managing messages",
+      "Slack actions (reactions, pins) via OpenClaw's slack tool",
     author: "steipete",
     categorySlug: "communication",
     githubUrl: null,
@@ -275,48 +275,32 @@ const skillData = [
     name: "Voice Reply",
     slug: "voice-reply",
     description:
-      "Text-to-speech and voice response integration for AI agents. Converts agent responses to natural-sounding voice output. Supports multiple languages, voices, and output formats.",
+      "Local text-to-speech using Piper voices via sherpa-onnx. Runs fully offline with no API keys. Linux only; needs sherpa-onnx, Piper voice models and ffmpeg, installed with the skill's own install script.",
     shortDescription:
-      "Voice output and text-to-speech for AI agent responses",
+      "Offline local text-to-speech (Linux only)",
     author: "stolot0mt0m",
     categorySlug: "communication",
     githubUrl: null,
     clawhubUrl: "https://clawhub.ai/stolot0mt0m/voice-reply",
     securityRating: "safe",
-    permissionsRequired: "Audio output, network access for TTS API",
+    permissionsRequired: "Local audio tools; install script runs with sudo",
 
     featured: 0,
   },
   // --- Automation ---
   {
-    name: "Browse",
-    slug: "browse",
-    description:
-      "Web browsing automation for AI agents. Navigate websites, extract content, fill forms, and interact with web applications. Includes headless browser support, screenshot capture, and structured data extraction.",
-    shortDescription:
-      "Web browsing and content extraction for AI agents",
-    author: "pkiv",
-    categorySlug: "automation",
-    githubUrl: null,
-    clawhubUrl: "https://clawhub.ai/pkiv/browse",
-    securityRating: "caution",
-    permissionsRequired: "Network access, headless browser",
-
-    featured: 1,
-  },
-  {
     name: "Deploy Agent",
     slug: "deploy-agent",
     description:
-      "Automated deployment assistant. Handles building, testing, and deploying applications to cloud providers. Supports Docker, Kubernetes, and serverless platforms with rollback capabilities.",
+      "Multi-step deployment agent for full-stack apps: build, test, push to GitHub and deploy to Cloudflare Pages, asking for human approval at each step.",
     shortDescription:
-      "Automated build, test, and deploy to cloud providers",
+      "Build, test and deploy to Cloudflare Pages with approval at each step",
     author: "sherajdev",
     categorySlug: "automation",
     githubUrl: null,
     clawhubUrl: "https://clawhub.ai/sherajdev/deploy-agent",
     securityRating: "caution",
-    permissionsRequired: "Cloud provider credentials, Docker access, network access",
+    permissionsRequired: "GitHub and Cloudflare credentials, shell, network access",
 
     featured: 0,
   },
@@ -357,15 +341,15 @@ const skillData = [
     name: "Side Peace",
     slug: "side-peace",
     description:
-      "Privacy-focused sidecar process that monitors AI agent actions in real time. Flags suspicious behavior, blocks unauthorized operations, and maintains an audit log of all agent activities.",
+      "Minimal, secure handoff of secrets to the agent, with zero external dependencies.",
     shortDescription:
-      "Real-time AI agent monitoring and action auditing",
+      "Minimal secure secret handoff",
     author: "bitbrujo",
     categorySlug: "security",
     githubUrl: null,
     clawhubUrl: "https://clawhub.ai/bitbrujo/side-peace",
     securityRating: "safe",
-    permissionsRequired: "Process monitoring, file system write for audit logs",
+    permissionsRequired: "Handles secrets you pass to it",
 
     featured: 0,
   },
@@ -436,6 +420,9 @@ for (const s of skillData) {
       featured = excluded.featured,
       updated_at = excluded.updated_at`);
 }
+
+// ponytail: one-off cleanup; pkiv/browse no longer exists on ClawHub (checked 2026-12-14). Safe to delete this line later.
+db.run(sql`DELETE FROM skills WHERE slug = 'browse'`);
 
 console.log(`Seeded ${categoryData.length} categories and ${skillData.length} skills.`);
 sqlite.close();

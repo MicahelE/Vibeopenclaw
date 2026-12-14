@@ -141,8 +141,8 @@ export default function Home() {
             </div>
             <CardTitle>Security Risks</CardTitle>
             <CardDescription>
-              11.3% of marketplace skills exhibit concerning behavior. One bad
-              install can compromise your entire system.
+              Researchers found 341 malicious skills among 2,857 on ClawHub in
+              early 2026. One bad install can compromise your entire system.
             </CardDescription>
           </Card>
           <Card className="border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30">
